@@ -1,0 +1,51 @@
+{
+  "name": "dsh-code-search",
+  "version": "0.5.68",
+  "type": "module",
+  "main": "lib/index.js",
+  "description": "Code search tools for DSH",
+  "exports": {
+    ".": "./lib/index.js"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/index.js.map",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=24",
+    "dsh": ">=0.2.2-rc.2 <0.3.0"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "~3.20.0-alpha.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0-alpha.1",
+    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.2 <0.3.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.2.0-alpha.1",
+    "@deepseek-ai/dsh-tools": "0.2.3-alpha.2",
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test test/*.test.mjs",
+    "check": "npm run typecheck && npm test && npm run build",
+    "prepack": "npm run pack:prepare",
+    "pack:prepare": "npm run build",
+    "pack:prepare:full": "npm run check",
+    "pack:tgz": "npm pack",
+    "pack:check": "node --experimental-strip-types --test test/package.check.mjs"
+  }
+}

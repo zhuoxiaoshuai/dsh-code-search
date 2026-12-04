@@ -1,0 +1,379 @@
+import type { ParameterSchemaSpec } from '@deepseek-ai/dsh-tools'
+import { pullTimeoutMs } from './core.ts'
+import { DiagnosticError, describe, nodeUnavailable, throwIfAborted } from './diagnostics.ts'
+import type { LocalGit } from './local-git.ts'
+import { limitMatches } from './matches.ts'
+import { repoDisplayName, shortBranch } from './resolve.ts'
+import { ResultStore, type ResultRecord } from './result-store.ts'
+import type { Resolver } from './resolver.ts'
+import { generatedTaskId } from './task-id.ts'
+
+export const SEARCH_LIMIT = 20
+export const PREVIEW_LIMIT = 240
+export const OPEN_BEFORE = 20
+export const OPEN_LINES = 100
+const SESSION_LIMIT = 256
+
+const INDEX_RETRY_MS = 60_000
+/** 固定版本只接受完整 Git 提交号；短哈希、HEAD、unknown 都不能作为证据。 */
+const FIXED_COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i
+const GATEWAY_FALLBACK = '没有可用节点时，先用 dsh_hub_project_list 取 project_id，再用 dsh_hub_project_get_context 取仓库，最后走 dsh_hub_code_search / dsh_hub_code_open。'
+
+export const CODE_DESCRIPTION = '定位仓库/分支。不知道仓库先查 dsh_hub_project_get_context，不要猜；text 传提炼词，repo/branch 可直填，其余由插件完成。同一任务带 taskId；按 status/next。'
+
+export const CODE_PARAMETERS = {
+  text: {type: 'string', description: '提炼后的仓库和分支词，如 online sit；不要整句或类名。'},
+  repo: {type: 'string', description: '只放仓库名或别名。'},
+  branch: {type: 'string', description: '只放分支名。'},
+  query: {type: 'string', description: '只放搜索式，支持 sym:/file:/正则。'},
+  ref: {type: 'string', description: 'f_ 引用。'},
+  resolutionId: {type: 'string', description: '原样回传。'},
+  optionValue: {type: 'string', description: 'ask.options[].value'},
+  page: {type: 'number', description: '页码'},
+  pageSize: {type: 'number', description: '仓库 10，分支 5。'},
+  taskId: {type: 'string', description: '同一任务原样回传。'},
+} as const satisfies ParameterSchemaSpec
+
+type NodeCall = (path: string, input: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal) => Promise<Record<string, any>>
+type Session = {ticket?: string; latest?: string; pending?: {resolutionId: string; query: string}}
+type CodeOptions = {sessionKey?: string; taskId?: string; localGit?: (signal?: AbortSignal) => Promise<LocalGit | undefined>; signal?: AbortSignal}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function clip(value: string, limit: number): string {
+  const chars = [...value]
+  return chars.length > limit ? `${chars.slice(0, limit).join('')}…` : value
+}
+
+/** 未知异常只暴露异常类型，帮助定位，不暴露消息或业务错误码。 */
+function causeType(error: unknown): string {
+  const name = (error as {name?: unknown} | undefined)?.name
+  return typeof name === 'string' && /^[A-Za-z][A-Za-z0-9_.]{0,39}$/.test(name) ? name : 'Error'
+}
+
+function fixedCommit(value: unknown): string {
+  return typeof value === 'string' && FIXED_COMMIT.test(value) ? value : ''
+}
+
+/** 行号必须是安全正整数，避免把缺失行号伪装成第 1 行或溢出到无意义区间。 */
+function positiveLine(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : undefined
+}
+
+/** 节点错误里 INDEX_PENDING 表示分支还没索引完，先同步再重试一次。 */
+function indexPending(error: unknown): boolean {
+  return error instanceof DiagnosticError && error.diagnostic.reason === 'INDEX_PENDING'
+}
+
+/**
+ * 唯一入口：定位、确认、检索、打开全部由这里串起来。
+ * 不再要求模型回传 ticket、commit、path，上下文里只留候选卡片和 ref。
+ */
+export class CodeTool {
+  readonly results = new ResultStore()
+  private resolver: Resolver
+  private callNode: NodeCall
+  private nodeUrl: () => string
+  private sessions = new Map<string, Session>()
+
+  constructor(resolver: Resolver, callNode: NodeCall, nodeUrl: () => string) {
+    this.resolver = resolver
+    this.callNode = callNode
+    this.nodeUrl = nodeUrl
+  }
+
+  async execute(args: Record<string, unknown>, options: CodeOptions = {}): Promise<string> {
+    const taskId = this.taskIdFor(args, options)
+    try {
+      return this.tag(await this.run(args, options, taskId), taskId)
+    } catch (error) {
+      return this.tag(this.failure(error), taskId)
+    }
+  }
+
+  /** 没有显式编号时沿用 ref 命中的任务；都没有才生成新编号。 */
+  private taskIdFor(args: Record<string, unknown>, options: CodeOptions): string {
+    if (options.taskId) return options.taskId
+    const ref = text(args.ref)
+    if (ref) {
+      const entry = this.results.read(ref)
+      if (entry?.taskId) return entry.taskId
+    }
+    return generatedTaskId()
+  }
+
+  private async run(args: Record<string, unknown>, options: CodeOptions, taskId: string): Promise<string> {
+    const session = this.session(options.sessionKey)
+    const {signal} = options
+    throwIfAborted(signal)
+    if (args.ref !== undefined && typeof args.ref !== 'string') return this.invalid('ref')
+    const ref = text(args.ref)
+    if (ref) return await this.open(ref, taskId, signal)
+
+    if (args.resolutionId !== undefined && typeof args.resolutionId !== 'string') return this.invalid('resolutionId')
+    const resolutionId = text(args.resolutionId)
+    if (resolutionId) return await this.continue(resolutionId, args, session, taskId, signal)
+
+    for (const field of ['text', 'repo', 'branch', 'query']) {
+      if (args[field] !== undefined && typeof args[field] !== 'string') return this.invalid(field)
+    }
+    const textArg = text(args.text)
+    const repo = text(args.repo)
+    const branch = text(args.branch)
+    const query = text(args.query)
+    if (!repo && textArg) {
+      session.ticket = undefined
+      const result = await this.resolver.resolveText(textArg, signal)
+      return await this.settle(result, session, query, taskId, signal)
+    }
+    if (!repo) return await this.startWithoutRepo(session, query, branch, taskId, signal)
+    // 重新定位仓库时丢弃上一个目标，避免无仓库的后续搜索误用旧仓库。
+    session.ticket = undefined
+    // 本地 git 只做名称加速，交给 resolver 在别名落空后再取；这里不再预取，避免每次调用先付三条 git 进程。
+    const result = await this.resolver.resolve(
+      {intent: repo, ...(branch ? {branchName: branch} : {})},
+      options.localGit,
+      signal,
+    )
+    return await this.settle(result, session, query, taskId, signal)
+  }
+
+  /** 所有回包统一带同一个 taskId，失败回包也不例外。 */
+  private tag(json: string, taskId: string): string {
+    try {
+      const value = JSON.parse(json) as unknown
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return json
+      return JSON.stringify({...value, taskId})
+    } catch {
+      // 回包应该是 JSON；不是就保持原样，别把错误文本再包一层。
+      return json
+    }
+  }
+
+  /** 没有仓库名时给出仓库卡片；已确认过目标则直接沿用，仅换搜索词。 */
+  private async startWithoutRepo(session: Session, query: string, branch: string, taskId: string, signal?: AbortSignal): Promise<string> {
+    if (query && session.ticket) {
+      const record = this.resolver.tickets.read(session.ticket)
+      if (record) {
+        return JSON.stringify({
+          status: 'ready',
+          repo: {name: repoDisplayName(record.gitUrl), gitUrl: record.gitUrl, repoId: record.repoId},
+          branch: shortBranch(record.branch),
+          ...await this.searchResult(record, query, taskId, signal),
+        })
+      }
+      session.ticket = undefined
+    }
+    const card = await this.resolver.browse(branch || undefined, signal)
+    if (query && typeof card.resolutionId === 'string') session.pending = {resolutionId: card.resolutionId, query}
+    return JSON.stringify(card)
+  }
+
+  private async continue(resolutionId: string, args: Record<string, unknown>, session: Session, taskId: string, signal?: AbortSignal): Promise<string> {
+    if (session.latest && resolutionId !== session.latest) {
+      return JSON.stringify({status: 'expired', next: `用最近一次 code 返回的 resolutionId（${session.latest}），不要用更早的。`})
+    }
+    const query = text(args.query)
+    const pending = session.pending?.resolutionId === resolutionId ? session.pending.query : ''
+    const result = await this.resolver.resolve({
+      resolutionId,
+      ...(args.optionValue !== undefined ? {optionValue: args.optionValue} : {}),
+      ...(text(args.branch) ? {branchName: text(args.branch)} : {}),
+      ...(args.page !== undefined ? {page: args.page} : {}),
+      ...(args.pageSize !== undefined ? {pageSize: args.pageSize} : {}),
+    }, undefined, signal)
+    return await this.settle(result, session, query || pending, taskId, signal)
+  }
+
+  /** 卡片原样返回；确认完成就去掉 ticket，有暂存 query 时自动检索。 */
+  private async settle(result: Record<string, unknown>, session: Session, query: string, taskId: string, signal?: AbortSignal): Promise<string> {
+    if (typeof result.resolutionId === 'string') session.latest = result.resolutionId
+    if (result.status !== 'ready') {
+      if (query && typeof result.resolutionId === 'string') session.pending = {resolutionId: result.resolutionId, query}
+      return JSON.stringify(result)
+    }
+    const ticket = typeof result.ticket === 'string' ? result.ticket : ''
+    const record = this.resolver.tickets.read(ticket)
+    if (!record) return JSON.stringify({status: 'expired', message: '定位结果已失效。', next: '重新传 repo 调用 code。'})
+    session.ticket = ticket
+    session.pending = undefined
+    const base: Record<string, unknown> = {
+      status: 'ready',
+      repo: result.repo,
+      branch: result.branch,
+      announce: result.announce,
+    }
+    if (!query) return JSON.stringify({...base, next: '已定位。要检索时再调 code 传 query。'})
+    return JSON.stringify({...base, ...await this.searchResult(record, query, taskId, signal)})
+  }
+
+  /** 检索失败且索引未就绪时自动同步一次；结果只回 ref、路径、行号和截断后的预览。 */
+  private async searchResult(record: Pick<ResultRecord, 'repoId' | 'gitUrl' | 'branch'>, query: string, taskId: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
+    const payload = {repoId: record.repoId, gitUrl: record.gitUrl, branch: record.branch, query}
+    let data: Record<string, any>
+    try {
+      data = await this.callNode('/search', payload, undefined, signal)
+    } catch (error) {
+      throwIfAborted(signal)
+      if (!indexPending(error)) throw error
+      try {
+        await this.callNode('/sync', {repoId: record.repoId, gitUrl: record.gitUrl, branch: record.branch}, pullTimeoutMs, signal)
+        data = await this.callNode('/search', payload, undefined, signal)
+      } catch (retry) {
+        throwIfAborted(signal)
+        if (indexPending(retry) || (retry instanceof DiagnosticError && retry.diagnostic.reason === 'TIMEOUT')) {
+          return {status: 'indexing', retryAfterMs: INDEX_RETRY_MS, next: `索引仍在构建：等 ${INDEX_RETRY_MS / 1000} 秒后再用同一参数试一次；仍失败就告知用户并提供 requestId。`}
+        }
+        throw retry
+      }
+    }
+    if (!Array.isArray(data.matches)) {
+      return {
+        status: 'unknown',
+        query,
+        why: '节点返回没有 matches 数组，无法判断是否命中',
+        next: '不要当作没有命中；稍后重试或告知用户节点异常。',
+      }
+    }
+    const all: unknown[] = data.matches
+    // 先过滤无效命中再截断，避免前面 20 条坏数据把后面的有效命中挤掉。
+    const usable = all.flatMap(raw => {
+      const item = raw as {commit?: unknown; path?: unknown; line?: unknown; preview?: unknown} | null
+      const commit = fixedCommit(item?.commit)
+      const rawPath = typeof item?.path === 'string' ? item.path : ''
+      const path = rawPath.trim() ? rawPath : ''
+      const line = positiveLine(item?.line)
+      if (!commit || !path || line === undefined) return []
+      const preview = typeof item?.preview === 'string' ? item.preview : ''
+      return [{commit, path, line, preview: clip(preview, PREVIEW_LIMIT)}]
+    })
+    const limited = limitMatches(usable, SEARCH_LIMIT)
+    const matches = limited.matches.map(item => {
+      const ref = this.results.put({...record, commit: item.commit, path: item.path, line: item.line, taskId})
+      return {ref, path: item.path, line: item.line, commit: item.commit, preview: item.preview}
+    })
+    // 节点回了命中却全缺 commit/path：不能当成“没有命中”或 ready，固定版本证据不成立。
+    if (matches.length === 0 && all.length > 0) {
+      return {
+        status: 'unknown',
+        query,
+        total: all.length,
+        truncated: limited.truncated || data.truncated === true,
+        skipped: all.length,
+        matches,
+        why: '节点命中缺少合法的 commit/path/行号，无法固定版本',
+        next: '不要引用这批命中；确认仓库/分支后重试，或改用 dsh_hub_code_search（代码网关）。',
+      }
+    }
+    const skipped = all.length - usable.length
+    return {
+      status: 'ready',
+      query,
+      total: all.length,
+      truncated: limited.truncated || data.truncated === true,
+      ...(skipped > 0 ? {skipped} : {}),
+      matches,
+      next: matches.length ? '看上下文传 ref；换条件重新传 query。' : '没有命中，换关键词或搜索式后重试。',
+    }
+  }
+
+  private async open(ref: string, taskId: string, signal?: AbortSignal): Promise<string> {
+    const entry = this.results.read(ref)
+    if (!entry) {
+      return JSON.stringify({status: 'expired', ref, message: 'ref 已过期或不存在。', next: '重新传 repo 和 query 检索，再用新返回的 ref。'})
+    }
+    const startLine = Math.max(1, entry.line - OPEN_BEFORE)
+    const endLine = startLine + OPEN_LINES - 1
+    const data = await this.callNode('/open', {
+      repoId: entry.repoId, gitUrl: entry.gitUrl, branch: entry.branch,
+      commit: entry.commit, path: entry.path, startLine, endLine,
+    }, undefined, signal)
+    const source = entry.taskId === taskId ? {} : {sourceTaskId: entry.taskId}
+    if (typeof data.content !== 'string' || data.content.length === 0) {
+      return JSON.stringify({
+        status: 'unknown',
+        ref,
+        path: entry.path,
+        commit: entry.commit,
+        ...source,
+        why: '节点未返回内容，无法作为固定版本证据',
+        next: '重新检索并打开；节点持续无内容时告知用户。',
+      })
+    }
+    if (typeof data.commit === 'string' && data.commit && data.commit.toLowerCase() !== entry.commit.toLowerCase()) {
+      return JSON.stringify({
+        status: 'unknown',
+        ref,
+        path: entry.path,
+        commit: entry.commit,
+        ...source,
+        why: '节点返回的 commit 与请求不一致，不能当作固定版本证据',
+        next: '重新检索取新的 ref 再打开。',
+      })
+    }
+    const echoedStart = positiveLine(data.startLine)
+    const echoedEnd = positiveLine(data.endLine)
+    const hasEchoWindow = echoedStart !== undefined && echoedEnd !== undefined
+    // 回显窗口必须落在请求窗口内，否则内容可能和命中的行号无关。
+    if (hasEchoWindow && (echoedStart < startLine || echoedEnd > endLine || echoedEnd < echoedStart)) {
+      return JSON.stringify({
+        status: 'unknown',
+        ref,
+        path: entry.path,
+        commit: entry.commit,
+        ...source,
+        why: '节点返回的行号窗口与请求不一致，无法确认上下文',
+        next: '重新检索取新的 ref 再打开。',
+      })
+    }
+    const openedStart = hasEchoWindow ? echoedStart : startLine
+    const openedEnd = hasEchoWindow ? echoedEnd : endLine
+    return JSON.stringify({
+      status: 'ok',
+      ref,
+      path: entry.path,
+      commit: entry.commit,
+      ...source,
+      startLine: openedStart,
+      endLine: openedEnd,
+      truncated: data.truncated === true,
+      content: data.content,
+    })
+  }
+
+  private failure(error: unknown): string {
+    const d = describe(error)
+    const unavailable = nodeUnavailable(d.reason)
+    // 节点未配置或搜索能力不可用时，也明确给代码网关退路，别让模型原地重试或猜仓库。
+    const fallback = unavailable || d.reason === 'NOT_CONFIGURED'
+    return JSON.stringify({
+      status: d.reason === 'ABORTED' ? 'aborted' : unavailable ? 'unavailable' : 'error',
+      ...(unavailable ? {nodeUrl: this.nodeUrl()} : {}),
+      why: d.message,
+      ...(d.reason === 'ABORTED' ? {reason: d.reason, retryable: d.retryable} : {}),
+      next: fallback ? `${d.suggestion} ${GATEWAY_FALLBACK}` : d.suggestion,
+      requestId: d.requestId,
+      ...(d.reason === 'UNKNOWN' ? {causeType: causeType(error)} : {}),
+      ...(d.detail ? {detail: d.detail} : {}),
+    })
+  }
+
+  private invalid(field: string): string {
+    return JSON.stringify({status: 'invalid', field, next: `${field} 传字符串，原样回传 code 返回的值。`})
+  }
+
+  private session(key = 'default'): Session {
+    const existing = this.sessions.get(key)
+    if (existing) return existing
+    while (this.sessions.size >= SESSION_LIMIT) {
+      const oldest = this.sessions.keys().next().value
+      if (oldest === undefined) break
+      this.sessions.delete(oldest)
+    }
+    const created: Session = {}
+    this.sessions.set(key, created)
+    return created
+  }
+}
