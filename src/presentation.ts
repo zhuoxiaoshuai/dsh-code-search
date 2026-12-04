@@ -7,6 +7,7 @@
  * 三个函数都必须纯函数、不抛异常：宿主会在流式阶段和会话回放时反复调用。
  */
 import type { GenericCallView, GenericResultView, ToolResult } from '@deepseek-ai/dsh-tools'
+import { statusLabel } from './status.ts'
 
 type Receipt = Record<string, unknown>
 
@@ -26,20 +27,6 @@ function receiptOf(value: unknown): Receipt | undefined {
   } catch { return undefined }
 }
 
-/** 回包里的 status 是这套工具唯一的判别字段，映射成人话再上卡片。 */
-const STATUS_LABELS: Record<string, string> = {
-  ready: '已定位仓库',
-  ok: '已打开文件',
-  indexing: '索引构建中',
-  need_repo: '需要选择仓库',
-  need_branch: '需要选择分支',
-  unknown: '未匹配到结果',
-  invalid: '参数无效',
-  aborted: '已取消',
-  unavailable: '节点不可用',
-  error: '失败',
-}
-
 /** 待执行态卡片：code 用查询词做标题，code_server 用「设置节点」做标题。 */
 export function codeCallView(args: unknown): GenericCallView | undefined {
   const record = recordOf(args)
@@ -50,16 +37,23 @@ export function codeCallView(args: unknown): GenericCallView | undefined {
   }
   const query = stringOf(record.query)
   const repo = stringOf(record.repo)
-  if (!query && !repo) return undefined
-  return { card: 'generic', title: ['代码搜索', repo, query].filter(Boolean).join(' · ') }
+  if (query || repo) return { card: 'generic', title: ['代码搜索', repo, query].filter(Boolean).join(' · ') }
+  if (Array.isArray(record.refs) && record.refs.length) {
+    return { card: 'generic', title: `打开 ${record.refs.length} 处代码` }
+  }
+  if (stringOf(record.cursor)) return { card: 'generic', title: '代码续页' }
+  return undefined
 }
 
 /**
- * 持久化 meta：只留卡片与排查需要的四个字段。
+ * 持久化 meta：只留卡片与排查需要的稳定字段。
  *
  * 不放 matches / content：那些已经在模型可见的 render 里，重复进日志只是双倍体积。
  */
-export function codeMeta(_args: unknown, value: unknown): { status?: string; total?: number; repo?: string; reason?: string; nodeUrl?: string } {
+export function codeMeta(_args: unknown, value: unknown): {
+  status?: string; total?: number; repo?: string; reason?: string; nodeUrl?: string
+  cursor?: string; remaining?: number; refCount?: number
+} {
   const receipt = receiptOf(value)
   if (!receipt) return {}
   const status = stringOf(receipt.status)
@@ -67,12 +61,19 @@ export function codeMeta(_args: unknown, value: unknown): { status?: string; tot
   const repo = stringOf(receipt.repo)
   const reason = stringOf(receipt.reason)
   const nodeUrl = stringOf(receipt.nodeUrl)
+  const more = recordOf(receipt.more)
+  const cursor = stringOf(more?.cursor)
+  const remaining = typeof more?.remaining === 'number' && Number.isFinite(more.remaining) ? more.remaining : undefined
+  const refCount = Array.isArray(receipt.results) ? receipt.results.length : undefined
   return {
     ...(status ? { status } : {}),
     ...(total !== undefined ? { total } : {}),
     ...(repo ? { repo } : {}),
     ...(reason ? { reason } : {}),
     ...(nodeUrl ? { nodeUrl } : {}),
+    ...(cursor ? { cursor } : {}),
+    ...(remaining !== undefined ? { remaining } : {}),
+    ...(refCount !== undefined ? { refCount } : {}),
   }
 }
 
@@ -81,7 +82,7 @@ export function codeResultView(_args: unknown, result: ToolResult): GenericResul
   const meta = recordOf(result.meta)
   const status = stringOf(meta?.status)
   if (!status) return undefined
-  const label = STATUS_LABELS[status] ?? status
+  const label = statusLabel(status)
   const total = typeof meta?.total === 'number' ? meta.total : undefined
   const repo = stringOf(meta?.repo)
   return {

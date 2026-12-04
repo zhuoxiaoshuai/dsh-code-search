@@ -13,6 +13,9 @@ const result = await build({
   sourcemap: true,
   sourcesContent: true,
   metafile: true,
+  // 只压空白与语法，保留标识符：安装后的堆栈仍可读，体积也回到 100KB 以内（0.6.0 实测 97KB）。
+  minifyWhitespace: true,
+  minifySyntax: true,
   define: { __PLUGIN_VERSION__: JSON.stringify(pkg.version) },
 })
 const output = result.metafile.outputs['lib/index.js']

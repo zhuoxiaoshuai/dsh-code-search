@@ -51,6 +51,8 @@ export function allowsGatewayFallback(reason: string): boolean {
 export function statusOf(reason: string): Status {
   if (reason === 'ABORTED') return 'aborted'
   if (reason === 'NOT_CONFIGURED') return 'error'
+  // 卡片/令牌过期是「需要重新走一次」，不是服务故障，单独成一类。
+  if (reason === 'RESOLUTION_EXPIRED') return 'expired'
   if (TRANSPORT_REASONS.has(reason)) return 'unavailable'
   return 'error'
 }

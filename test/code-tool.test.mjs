@@ -253,6 +253,22 @@ test('should expose the source task when a ref is reused by another task', async
   assert.equal(opened.sourceTaskId, 'task-20261202-source')
 })
 
+test('a server-side failure is reported as an error without the gateway detour', async () => {
+  const {tool} = harness({search: () => { throw nodeError('SERVICE_FAULT') }})
+  await confirm(tool)
+  const result = parse(await tool.execute({query: 'count'}, {}))
+  assert.equal(result.status, 'error')
+  assert.equal(result.next.includes('dsh_hub_code_search'), false, '服务端 500 不该把整条链路导向代码网关')
+  assert.match(result.next, /requestId|告知/)
+
+  const transport = harness({search: () => { throw nodeError('CONNECTION_REFUSED') }})
+  await confirm(transport.tool)
+  const down = parse(await transport.tool.execute({query: 'count'}, {}))
+  assert.equal(down.status, 'unavailable')
+  assert.equal(down.nodeUrl, nodeUrl)
+  assert.match(down.next, /dsh_hub_code_search/)
+})
+
 test('should report node failures as unavailable without switching tools', async () => {
   const {tool, calls} = harness({
     repos: () => { throw nodeError('TIMEOUT') },
@@ -347,14 +363,17 @@ test('should confirm the inferred repository and branch before searching', async
   assert.equal(calls.at(-1).path, '/search')
 })
 
-test('should reject an older resolution instead of mixing candidates', async () => {
+test('should resolve the card its resolution id belongs to instead of mixing candidates', async () => {
   const {tool} = harness()
   const first = parse(await tool.execute({repo: 'pay-center'}, {}))
   const second = parse(await tool.execute({repo: 'pay-center'}, {}))
   assert.notEqual(first.resolutionId, second.resolutionId)
-  const stale = parse(await tool.execute({resolutionId: first.resolutionId, optionValue: first.ask.options[0].value}, {}))
-  assert.equal(stale.status, 'expired')
-  assert.match(stale.next, new RegExp(second.resolutionId))
+  // 每张卡片按自己的 resolutionId 作答：旧卡片仍解析它自己那一步，不会跳到新卡片的候选。
+  const resolved = parse(await tool.execute({resolutionId: first.resolutionId, optionValue: first.ask.options[0].value}, {}))
+  assert.equal(resolved.status, 'need_branch')
+
+  const unknown = parse(await tool.execute({resolutionId: 'r_0123456789ab', optionValue: 'x'}, {}))
+  assert.equal(unknown.status, 'expired')
 })
 
 test('should return a friendly message when the ref expired', async () => {

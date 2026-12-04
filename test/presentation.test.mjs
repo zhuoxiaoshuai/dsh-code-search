@@ -39,3 +39,27 @@ test('codeResultView turns the status into a human title and keeps the content',
   assert.equal(codeResultView({}, { content, isError: false }), undefined)
   assert.equal(codeResultView({}, { content, isError: false, meta: { status: 'error' } }).title, '失败')
 })
+
+test('codeCallView titles paging and batch opens', () => {
+  assert.equal(codeCallView({ cursor: 'q_0123abcd' }).title, '代码续页')
+  assert.equal(codeCallView({ refs: ['f_1', 'f_2'] }).title, '打开 2 处代码')
+  assert.equal(codeCallView({}), undefined)
+})
+
+test('codeMeta records the paging cursor and batch size without the payload', () => {
+  const meta = codeMeta({}, JSON.stringify({
+    status: 'ready', query: 'count', total: 45, more: {cursor: 'q_0123abcd', remaining: 25},
+  }))
+  assert.deepEqual(meta, {status: 'ready', total: 45, cursor: 'q_0123abcd', remaining: 25})
+
+  const batch = codeMeta({}, JSON.stringify({status: 'ok', count: 3, opened: 2, results: [{}, {}, {}]}))
+  assert.equal(batch.refCount, 3)
+})
+
+test('every status the tools can emit has a card label', () => {
+  const labels = ['ready', 'ok', 'indexing', 'need_repo', 'need_branch', 'unknown', 'invalid', 'expired', 'not_found', 'denied', 'unavailable', 'error', 'aborted']
+  for (const status of labels) {
+    const view = codeResultView({}, {content: [], isError: false, meta: {status}})
+    assert.notEqual(view.title, status, `${status} 缺少中文标签`)
+  }
+})

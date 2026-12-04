@@ -33,7 +33,15 @@ test('npm package is host-only, closed, source-mapped, and loadable', async () =
       'package.json',
     ])
     const tarPath = value => value.replaceAll('\\', '/')
-    execFileSync('tar', ['--force-local', '-xzf', tarPath(tarball), '-C', tarPath(temp)])
+    // Windows 自带 tar 是 bsdtar，不认 --force-local；GNU tar 认。两种都试一次。
+    const extract = (args) => {
+      try {
+        execFileSync('tar', ['--force-local', ...args], {stdio: 'ignore'})
+      } catch {
+        execFileSync('tar', args, {stdio: 'ignore'})
+      }
+    }
+    extract(['-xzf', tarPath(tarball), '-C', tarPath(temp)])
     const packageRoot = join(temp, 'package')
     const manifest = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'))
     assert.equal(manifest.engines.node, '>=24')

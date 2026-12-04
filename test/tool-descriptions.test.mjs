@@ -26,7 +26,7 @@ test('should keep the code eager schema within budget when descriptions grow', (
   const chars = [CODE_DESCRIPTION, ...params].reduce((sum, item) => sum + item.length, 0)
   const tokens = [CODE_DESCRIPTION, ...params].reduce((sum, item) => sum + estimateTokens(item), 0)
 
-  assert.equal(params.length, 10, 'code 应有 10 个参数描述')
+  assert.equal(params.length, 14, 'code 应有 14 个参数描述（含 cursor/refs/before/after）')
   assert.ok(CODE_DESCRIPTION.length <= BODY_CHAR_BUDGET, `description 本体 ${CODE_DESCRIPTION.length} 字符，超过预算 ${BODY_CHAR_BUDGET}`)
   assert.ok(chars <= SCHEMA_CHAR_BUDGET, `描述文本合计 ${chars} 字符，超过预算 ${SCHEMA_CHAR_BUDGET}`)
   assert.ok(tokens <= SCHEMA_TOKEN_BUDGET, `描述文本估算 ${tokens} token，超过预算 ${SCHEMA_TOKEN_BUDGET}`)

@@ -4,13 +4,14 @@ import { canonicalizeNodeUrl, nodeRequestUrl } from './gateway-url.ts'
 import { DiagnosticError, diagnostic, describe, fromWire, requestId, report, throwIfAborted } from './diagnostics.ts'
 
 export const searchTimeoutMs = 65_000
-export const pullTimeoutMs = 31 * 60 * 1000
+/** 同步索引是有界操作：超时就交给 indexing 状态，不能让一次工具调用挂半小时。 */
+export const syncTimeoutMs = 90_000
 
 function timedOut(): Error {
   return Object.assign(new Error('timeout'), {name: 'TimeoutError'})
 }
 
-function postJson(url: URL, body: string, traceId: string, timeoutMs: number, callerSignal?: AbortSignal): Promise<{status: number; text: string}> {
+function postJson(url: URL, body: string, traceId: string, timeoutMs: number, tlsVerify: boolean, callerSignal?: AbortSignal): Promise<{status: number; text: string}> {
   if (callerSignal?.aborted) return Promise.reject(Object.assign(new Error('aborted'), {name: 'AbortError', cause: callerSignal.reason}))
   return new Promise((resolve, reject) => {
     const timeoutSignal = AbortSignal.timeout(timeoutMs)
@@ -29,7 +30,7 @@ function postJson(url: URL, body: string, traceId: string, timeoutMs: number, ca
         'Content-Length': payload.length,
         'X-Request-ID': traceId,
       },
-      rejectUnauthorized: false,
+      rejectUnauthorized: tlsVerify,
     }, res => {
       const chunks: Buffer[] = []
       let size = 0
@@ -72,10 +73,17 @@ function postJson(url: URL, body: string, traceId: string, timeoutMs: number, ca
 export class SearchNode {
   private url = ''
   private log:(line:string)=>void = console.warn
+  /** 默认保持历史行为（不校验证书）；strict 模式显式打开。 */
+  private tlsVerify = false
   setLogger(log:(line:string)=>void): void { this.log = log }
-  constructor(url: string) {
+  constructor(url: string, tlsVerify = false) {
+    this.tlsVerify = tlsVerify
     if (url) this.setUrl(url)
   }
+  setTlsVerify(value: boolean): void { this.tlsVerify = value }
+  /** 清空地址（重置为「未配置」），不走规范化校验。 */
+  clear(): void { this.url = '' }
+  tlsMode(): 'verify' | 'insecure' { return this.tlsVerify ? 'verify' : 'insecure' }
   endpoint(): string { return this.url }
   setUrl(raw: string): string {
     this.url = canonicalizeNodeUrl(raw)
@@ -86,7 +94,7 @@ export class SearchNode {
     try {
       throwIfAborted(signal)
       if (!this.url) throw new Error('NOT_CONFIGURED')
-      const {status, text} = await postJson(nodeRequestUrl(this.url, path), JSON.stringify(input), traceId, timeoutMs, signal)
+      const {status, text} = await postJson(nodeRequestUrl(this.url, path), JSON.stringify(input), traceId, timeoutMs, this.tlsVerify, signal)
       let data: any
       const ok = status >= 200 && status < 300
       try {

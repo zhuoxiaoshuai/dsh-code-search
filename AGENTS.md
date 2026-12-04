@@ -1,0 +1,70 @@
+# AGENTS.md — dsh-code-search 开发约定
+
+本插件（dsh-code-search，当前 0.6.0）是 **host-only 的 DSH 0.2.x 插件**：只注册宿主工具
+（`code` / `code_server` / `code_alias`），没有 browser/client 入口、没有连接层。
+目标基线：**dsh >= 0.2.2-rc.2 < 0.3.0，node >= 24**（2026-12-05 定）。
+宿主契约以 `node_modules/@deepseek-ai/*/lib/types/**/*.d.ts` 为准，不猜。
+
+改动前先读本文件；验证只有一个入口：`npm run verify`（typecheck → test → build → tarball 检查）。
+
+## 1. 工具契约
+
+- `code` 是定位、检索、打开的唯一入口。参数分三类：定位（`text` / `repo` / `branch` / `resolutionId` / `optionValue` / `page` / `pageSize`）、检索（`query`）、读取（`ref` / `refs` / `before` / `after` / `cursor`）。新增参数前先看 `test/tool-descriptions.test.mjs` 的字符/token 预算。
+- `code` 声明 `isConcurrencySafe: () => true`。这不只是声明：**执行期间不得改父级状态**。会话状态一律按 `sessionKey` 分桶，桶内按 `taskId` 分键；禁止再引入"全会话唯一 latest"这类共享哨兵。
+- `code_server` 按参数判定并发安全：不传 `nodeUrl` / `reset` 时只读，可与其它调用并行；改地址或清除必须先过 `ctx.approval`，没有审批方就失败关闭（回 `denied`，地址不变）。
+- `code_alias` 是本地配置写，默认不并发安全。
+- `presentCall` / `presentResult` 必须是纯函数且不抛异常：宿主会在流式阶段和会话回放时反复调用。卡片标题只读 `status.ts` 的标签表，不要在 presentation 里另建一张。
+
+## 2. 状态词与失败分类
+
+- 对外 `status` 只允许 `status.ts` 的 13 个值：`ready` `ok` `indexing` `need_repo` `need_branch` `unknown` `invalid` `expired` `not_found` `denied` `unavailable` `error` `aborted`。新增状态要同时改 `Status` 类型、`STATUS_LABELS` 和测试。
+- **`unavailable` 只留给传输层与进程不可达**（DNS / 拒绝 / 重置 / 超时 / TLS / 非法响应 / Zoekt 挂 / 依赖不可达）。节点有响应但失败（`SERVICE_FAULT`、`HTTP_ERROR`）是 `error`，只回 `requestId`，**不得**叠加"改用 dsh_hub_code_search"的网关退路——否则一次服务端 500 会把整条链路导向另一套工具。
+- 只有 `NOT_CONFIGURED` 与传输层原因允许给网关退路（`allowsGatewayFallback`）；`RESOLUTION_EXPIRED` 映射成 `expired`，不是失败。
+- 语义判别只认 `status`，不要让模型读 `why` 判断类型；`why` 是给人看的。
+
+## 3. 证据不变量（不可放宽）
+
+- `commit` 必须是完整 Git 哈希（40 或 64 位十六进制）；短哈希、`HEAD`、`unknown` 一律丢弃并计入 `skipped`。
+- `path` 非空白；`line` 是安全正整数。命中全部无效时回 `unknown`，**不能**当作"没有命中"或 `ready`。
+- `/open` 的结果要过三重校验：内容非空、`commit` 与请求一致、回显窗口落在请求窗口内。任一不符都回 `unknown`，绝不把可疑内容当固定版本证据。
+- `ref` 形如 `f_[0-9a-f]{8}`，`resolutionId` 形如 `r_[0-9a-f]{12}`，`cursor` 形如 `q_[0-9a-f]{8}`，`taskId` 形如 `task-YYYYMMDD-8hex`。引用过期回 `expired` 并指向下一步，不要静默换一个。
+- 任何把"行号/路径/commit 由模型回传"的方案都不要引入：证据必须由插件自己记住。
+
+## 4. 分页与会话状态
+
+- 检索窗口最多 20 条。超出时插件在**自己的缓存里**做不可变切片，页令牌自带 offset 快照：读取只派生下一页，不推进共享游标，并发读同一令牌必须得到同样结果。**不要**为此给节点新增 offset/cursor 契约。
+- 页令牌 TTL 10 分钟、上限 50 个；`ticket` 2 小时、`ref` 30 分钟。TTL 与容量统一在 `src/limits.ts`，三个 store 共用 `src/ttl-map.ts` 一份实现（读取即前移、满则淘汰最久未用），不要再写新的 Map+TTL 循环。
+- 目标确认按 `taskId` 分键：显式 `taskId` → `ref` 归属 → 待确认卡片归属 → 会话最近确认的目标 → 新编号。显式给新仓库/新短语必定新开任务。回答某张卡片必须沿用**发起它的任务**，否则新任务确认后会把旧任务的票覆盖掉（2026-12-05 修过）。
+- 换目标只清本任务 ticket；`pending`（暂存的 query）按 `resolutionId` 索引，不要顺手清掉别的任务。
+
+## 5. 节点契约（不可擅自扩展）
+
+- 接口：`POST /repos {keyword?}`、`POST /branches {repoId, gitUrl, keyword?, page?, pageSize?}`、`POST /search`、`POST /open`（≤300 行）、`POST /sync`。
+- `/sync` 是有界操作：插件侧 90 秒（`syncTimeoutMs`），超时转 `indexing`。历史上那个 31 分钟的"首次克隆"预算已废弃，不要再加回来。
+- 节点故障语义：`INDEX_PENDING` 才触发一次 `/sync` 重试；其它错误直接上报。
+- 老节点缺 `keyword` / `/branches` 时退回全量列表或手输分支；这条兼容路径有测试守着。
+
+## 6. 传输与本地状态
+
+- TLS 默认不校验证书（兼容自签名节点），这是**显式选择**：启动时打一条 `insecure-transport` WARN，`code_server` 回显 `tlsVerify: verify|insecure`；`tlsVerify: true` 才校验证书。不要把默认改成校验（会直接打断现有部署），也不要删掉这条 WARN。
+- 换节点/清节点都必须人工批准；审批文案要写清"源码会发往哪个地址、是否校验证书"。
+- `node.json` / `aliases.json` 一律用 `writeJsonAtomic`（同目录 tmp + fsync + rename，Windows 上对 `EPERM`/`EBUSY` 重试 3 次）。读路径保持现有降级：文件损坏时不改名、不删除，按"未配置/空别名"处理。
+- 不处理跨进程并发写（同一路径同一时刻只有一个插件实例在写）；同步写锁在 Node 单线程下是死代码，不要引入。
+- home 解析链（`DSH_HOME` → profiles 反推 → APPDATA → `~/.dsh`）在四个插件里重复实现；本插件不擅自改约定，要改先对齐兄弟插件。
+
+## 7. 缓存与计数
+
+- `/repos`、`/branches` 的短缓存只在生产装配（`index.ts`）开启，TTL 60 秒、上限 64、并发未命中共享同一次请求、失败不缓存。**单测里必须关闭**：`test/resolver*.test.mjs` 断言的是精确的节点调用序列与计数。
+- 计数只记状态与失败原因（`Metrics`），不落检索内容；原因键有 40 个上限。`code_server stats:true` 是唯一出口，不引入指标库或导出。
+
+## 8. 验证与发版
+
+- `npm run verify`：`tsc --noEmit` → 全量测试 → esbuild 构建 → 打包检查（tarball 只含 `lib/index.js`、`lib/index.js.map`、`cordis.patch.yml`、`package.json`、`README.md`，且 bundle 里不得出现 client/connection 痕迹）。
+- 新增行为必须有测试；改状态词、改窗口默认值、改 TTL 都要同步改断言，不要只改实现。
+- `npm run pack:prune` 只报告历史 tgz，`--apply` 才删除；不要手工 `rm` 打包产物。
+- 发版：改 `version` → 写 `CHANGELOG.md` → `npm run verify` → `npm pack`。版本号与 CHANGELOG 必须对应同一次改动。
+
+## 9. 明确不做（评审批次已确认）
+
+按 path 直读、节点 offset/大窗口、跨仓检索、会话互斥锁、抽公共 plugin-kit、presentCall/toolview 扩展、指标导出、跨进程文件锁。
+这些方向都需要同时改节点契约或宿主契约，不属于"只改本插件功能与工程"的范围。

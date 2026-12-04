@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { writeJsonAtomic } from './atomic-file.ts'
 import { canonicalizeNodeUrl } from './gateway-url.ts'
 
 export type NodeAddress = {nodeUrl: string}
@@ -69,7 +70,16 @@ export function loadNodeAddress(home = dshHome()): NodeAddress | undefined {
 
 export function saveNodeAddress(address: NodeAddress, home = dshHome()): NodeAddress {
   const nodeUrl = canonicalizeNodeUrl(address.nodeUrl)
-  mkdirSync(join(home, 'code-search'), {recursive: true})
-  writeFileSync(nodeAddressFile(home), `${JSON.stringify({nodeUrl}, null, 2)}\n`, 'utf8')
+  writeJsonAtomic(nodeAddressFile(home), {nodeUrl})
   return {nodeUrl}
+}
+
+/** 清除已保存地址（`code_server reset:true` 用）。文件本来不存在也算成功。 */
+export function clearNodeAddress(home = dshHome()): void {
+  try {
+    rmSync(nodeAddressFile(home), {force: true})
+  } catch (error) {
+    // 只吞「不存在」；权限等真实失败要让调用方看到，否则会以为已经清掉。
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
 }

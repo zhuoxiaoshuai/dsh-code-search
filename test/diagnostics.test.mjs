@@ -1,7 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {SearchNode} from '../src/core.ts'
-import {describe,report,diagnostic,fromWire,nodeUnavailable} from '../src/diagnostics.ts'
+import {describe,report,diagnostic,fromWire,transportDown,serviceFault} from '../src/diagnostics.ts'
+import {statusOf,statusLabel} from '../src/status.ts'
 
 test('network cause classification preserves useful categories without echoing secrets',()=>{
   for(const [code,reason] of [['ENOTFOUND','DNS_FAILED'],['ECONNREFUSED','CONNECTION_REFUSED'],['ENETUNREACH','NETWORK_UNREACHABLE'],['ECONNRESET','CONNECTION_RESET'],['CERT_HAS_EXPIRED','TLS_EXPIRED'],['ERR_TLS_CERT_ALTNAME_INVALID','TLS_HOSTNAME'],['DEPTH_ZERO_SELF_SIGNED_CERT','TLS_UNTRUSTED'],['ETIMEDOUT','TIMEOUT']]){
@@ -12,11 +13,27 @@ test('network cause classification preserves useful categories without echoing s
     assert.equal(JSON.parse(lines[0]).requestId,d.requestId)
   }
 })
-test('nodeUnavailable covers network and service faults but not caller errors',()=>{
-  for(const reason of ['TIMEOUT','ZOEKT_UNAVAILABLE','PANIC','SERVER_STOPPED','TLS_CA_UNAVAILABLE','SERVICE_FAULT'])
-    assert.equal(nodeUnavailable(reason),true,reason)
-  for(const reason of ['ABORTED','ACCESS_DENIED','INVALID_REPOSITORY','BRANCH_UNAVAILABLE','INVALID_QUERY','NOT_CONFIGURED'])
-    assert.equal(nodeUnavailable(reason),false,reason)
+test('传输层失败与服务端故障分开判定，调用方错误两边都不算',()=>{
+  for(const reason of ['TIMEOUT','ZOEKT_UNAVAILABLE','DEPENDENCY_UNAVAILABLE','TLS_CA_UNAVAILABLE','INVALID_RESPONSE','DNS_FAILED','CONNECTION_REFUSED'])
+    assert.equal(transportDown(reason),true,reason)
+  for(const reason of ['PANIC','SERVER_STOPPED','SERVICE_FAULT','HTTP_ERROR','ACCESS_DENIED','INVALID_REPOSITORY','BRANCH_UNAVAILABLE','INVALID_QUERY','NOT_CONFIGURED','ABORTED'])
+    assert.equal(transportDown(reason),false,reason)
+
+  for(const reason of ['PANIC','SERVER_STOPPED','SERVICE_FAULT','INTERNAL_ERROR','HTTP_ERROR'])
+    assert.equal(serviceFault(reason),true,reason)
+  for(const reason of ['TIMEOUT','ABORTED','ACCESS_DENIED','NOT_CONFIGURED','INVALID_QUERY'])
+    assert.equal(serviceFault(reason),false,reason)
+
+  // 状态是给模型看的唯一判别字段：传输层才算 unavailable，服务端 500 只算 error。
+  assert.equal(statusOf('TIMEOUT'),'unavailable')
+  assert.equal(statusOf('ZOEKT_UNAVAILABLE'),'unavailable')
+  assert.equal(statusOf('SERVICE_FAULT'),'error')
+  assert.equal(statusOf('HTTP_ERROR'),'error')
+  assert.equal(statusOf('NOT_CONFIGURED'),'error')
+  assert.equal(statusOf('RESOLUTION_EXPIRED'),'expired')
+  assert.equal(statusOf('ABORTED'),'aborted')
+  assert.equal(statusLabel('unavailable'),'节点不可用')
+  assert.equal(statusLabel('没见过的状态'),'没见过的状态')
 })
 
 test('HTTP failures and malformed responses are logged and correlated',async()=>{

@@ -10,8 +10,10 @@ import http from 'node:http'
 const sdk = process.env.DSH_SDK_NODE_MODULES
 if (!sdk) throw new Error('Set DSH_SDK_NODE_MODULES to the DSH desktop node_modules directory')
 const temp=await mkdtemp(resolve('.sdk-smoke-'))
+process.env.DSH_HOME=join(temp,'home')
 const requests=[]
 const repoId='a'.repeat(64)
+// 45 条命中：验证分页（首页 20 + 续页）与批量打开；/open 回显请求窗口。
 const server=http.createServer((req,res)=>{
   const chunks=[]
   req.on('data',c=>chunks.push(c))
@@ -20,12 +22,13 @@ const server=http.createServer((req,res)=>{
     requests.push({path:req.url,body,authorization:req.headers.authorization})
     const data=req.url==='/repos'?{repositories:[{repoId,gitUrl:'https://git.example/test.git',name:'test'}]}:
       req.url==='/branches'?{branches:[{name:'refs/heads/master'},{name:'refs/heads/main'}]}:
-      req.url==='/search'?{matches:[{commit:'b'.repeat(40),path:'README.md',line:3,preview:'const hello = 1'}]}:
-      req.url==='/open'?{content:'const hello = 1',startLine:1,endLine:100}:
+      req.url==='/search'?{matches:Array.from({length:45},(_,index)=>({commit:'b'.repeat(40),path:`src/f${index}.md`,line:index+1,preview:'const hello = 1'}))}:
+      req.url==='/open'?{content:'const hello = 1',startLine:body.startLine,endLine:body.endLine}:
       {status:'READY'}
     res.end(JSON.stringify(data))
   })
 })
+const logs=[]
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
 try {
   const entry=join(temp,'plugin.mjs')
@@ -34,11 +37,16 @@ try {
       b.onResolve({filter:/^@deepseek-ai\/dsh-tools$/},()=>({path:pathToFileURL(join(sdk,'@deepseek-ai/dsh-tools/lib/index.js')).href,external:true}))
     }}]})
   const tools=new Map()
-  const ctx={tools:{register:tool=>tools.set(tool.name,tool)}}
+  const ctx={
+    logger:{info:line=>logs.push(line),warn:line=>logs.push(line),error:line=>logs.push(line)},
+    tools:{register:tool=>tools.set(tool.name,tool)},
+    approval:{request:async()=> 'allowed-once'},
+  }
   const plugin=await import(pathToFileURL(entry).href)
   plugin.apply(ctx,{nodeUrl:`http://127.0.0.1:${(server.address()).port}`})
   assert.deepEqual([...tools.keys()].sort(),['code','code_alias','code_server'])
   const code=tools.get('code')
+  const serverTool=tools.get('code_server')
 
   const empty=JSON.parse(await code.execute({},{}))
   assert.equal(empty.status,'need_repo')
@@ -55,18 +63,54 @@ try {
 
   const searched=JSON.parse(await code.execute({query:'hello'},{}))
   assert.equal(searched.status,'ready')
-  assert.equal(searched.matches.length,1)
+  assert.equal(searched.matches.length,20)
+  assert.equal(searched.total,45)
+  assert.equal(searched.more.remaining,25)
   assert.equal(requests.at(-1).path,'/search')
   assert.equal(requests.at(-1).body.query,'hello')
   assert.equal(requests.at(-1).authorization,undefined)
+
+  const searchedCount=requests.filter(item=>item.path==='/search').length
+  const page=JSON.parse(await code.execute({cursor:searched.more.cursor},{}))
+  assert.equal(page.status,'ready')
+  assert.equal(page.matches[0].path,'src/f20.md')
+  assert.equal(requests.filter(item=>item.path==='/search').length,searchedCount,'续页不应再次请求节点')
 
   const opened=JSON.parse(await code.execute({ref:searched.matches[0].ref},{}))
   assert.equal(opened.status,'ok')
   assert.equal(requests.at(-1).path,'/open')
   assert.equal(requests.at(-1).body.commit,'b'.repeat(40))
-  assert.equal(requests.at(-1).body.path,'README.md')
-  console.log('PASS installed DSH SDK: single entry locates, searches, and opens without a service token')
+  assert.equal(requests.at(-1).body.path,'src/f0.md')
+  assert.equal(requests.at(-1).body.startLine,1)
+  assert.equal(requests.at(-1).body.endLine,100)
+
+  const windowed=JSON.parse(await code.execute({ref:searched.matches[0].ref,before:5,after:5},{}))
+  assert.equal(windowed.status,'ok')
+  assert.equal(requests.at(-1).body.endLine,11)
+
+  const batch=JSON.parse(await code.execute({refs:searched.matches.slice(0,2).map(item=>item.ref)},{}))
+  assert.equal(batch.status,'ok')
+  assert.equal(batch.opened,2)
+  assert.equal(requests.filter(item=>item.path==='/open').length,4)
+
+  const status=JSON.parse(await serverTool.execute({},{}))
+  assert.match(status.nodeUrl,/127\.0\.0\.1/)
+  assert.equal(status.source,'config')
+  assert.equal(status.tlsVerify,'insecure')
+  const withStats=JSON.parse(await serverTool.execute({stats:true},{}))
+  assert.equal(withStats.stats.calls>0,true)
+  assert.equal(JSON.stringify(withStats).includes('hello'),false)
+
+  // 换节点后清除：审批通过则回退到配置地址。
+  const switched=JSON.parse(await serverTool.execute({nodeUrl:'http://127.0.0.1:1'},{}))
+  assert.equal(switched.source,'saved')
+  const reset=JSON.parse(await serverTool.execute({reset:true},{}))
+  assert.equal(reset.source,'config')
+  assert.match(reset.nodeUrl,/127\.0\.0\.1/)
+
+  console.log('PASS installed DSH SDK: locates, searches, pages, opens a window, batches opens, and resets the node')
 } finally {
   await new Promise(resolve=>server.close(()=>resolve()))
   await rm(temp,{recursive:true,force:true})
+  delete process.env.DSH_HOME
 }

@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto'
+import {TICKET_LIMIT, TICKET_TTL_MS} from './limits.ts'
+import {TtlMap} from './ttl-map.ts'
 
-export const TICKET_TTL_MS = 2 * 60 * 60 * 1000
-export const TICKET_LIMIT = 200
+export {TICKET_LIMIT, TICKET_TTL_MS}
 
 export type TicketRecord = {repoId: string; gitUrl: string; branch: string}
 
@@ -10,48 +11,25 @@ export type TicketRecord = {repoId: string; gitUrl: string; branch: string}
  * 进程内保存，带 TTL 和容量上限，避免长期运行后无限增长。
  */
 export class TicketStore {
-  private entries = new Map<string, {record: TicketRecord; expiresAt: number}>()
-  private ttlMs: number
-  private limit: number
-  private now: () => number
+  private entries: TtlMap<TicketRecord>
 
   constructor(ttlMs = TICKET_TTL_MS, limit = TICKET_LIMIT, now: () => number = Date.now) {
-    this.ttlMs = ttlMs
-    this.limit = limit
-    this.now = now
+    this.entries = new TtlMap(ttlMs, limit, now)
   }
 
   issue(record: TicketRecord): string {
-    this.sweep()
-    while (this.entries.size >= this.limit) {
-      const oldest = this.entries.keys().next().value
-      if (oldest === undefined) break
-      this.entries.delete(oldest)
-    }
     const ticket = `t_${randomBytes(10).toString('hex')}`
-    this.entries.set(ticket, {record: {...record}, expiresAt: this.now() + this.ttlMs})
+    this.entries.put(ticket, {...record})
     return ticket
   }
 
   read(ticket: unknown): TicketRecord | undefined {
     if (typeof ticket !== 'string' || !ticket) return undefined
-    const entry = this.entries.get(ticket)
-    if (!entry) return undefined
-    if (entry.expiresAt <= this.now()) {
-      this.entries.delete(ticket)
-      return undefined
-    }
-    return {...entry.record}
+    const record = this.entries.get(ticket)
+    return record ? {...record} : undefined
   }
 
   size(): number {
-    this.sweep()
-    return this.entries.size
-  }
-
-  private sweep(): void {
-    for (const [ticket, entry] of this.entries) {
-      if (entry.expiresAt <= this.now()) this.entries.delete(ticket)
-    }
+    return this.entries.size()
   }
 }

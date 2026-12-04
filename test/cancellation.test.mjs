@@ -5,7 +5,7 @@ import {once} from 'node:events'
 import {mkdtempSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {SearchNode, pullTimeoutMs} from '../src/core.ts'
+import {SearchNode, syncTimeoutMs} from '../src/core.ts'
 import {CodeTool} from '../src/code-tool.ts'
 import {DiagnosticError, diagnostic} from '../src/diagnostics.ts'
 import {Resolver} from '../src/resolver.ts'
@@ -100,7 +100,9 @@ test('a long /sync observes exec.signal and returns a structured cancellation', 
   const pending = tool.execute({repo: 'pay', query: 'needle'}, {sessionKey: 'session', signal: controller.signal})
   await started
   assert.equal(calls[0].signal, controller.signal)
-  assert.equal(calls[1].timeoutMs, pullTimeoutMs)
+  // 同步是有界操作：不再用 31 分钟的“拉取”预算，超过 90 秒就交给 indexing 状态。
+  assert.equal(calls[1].timeoutMs, syncTimeoutMs)
+  assert.ok(syncTimeoutMs <= 120_000)
   controller.abort(new Error('stop searching'))
   const result = JSON.parse(await pending)
   assert.equal(result.status, 'aborted')

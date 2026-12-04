@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { writeJsonAtomic } from './atomic-file.ts'
 import { DiagnosticError, diagnostic } from './diagnostics.ts'
 import { dshHome } from './node-address.ts'
 
@@ -111,8 +112,7 @@ function readBook(home: string): CodeAlias[] {
 
 function writeBook(home: string, aliases: CodeAlias[]): void {
   try {
-    mkdirSync(join(home, 'code-search'), {recursive: true})
-    writeFileSync(aliasFile(home), `${JSON.stringify({aliases: ordered(aliases)}, null, 2)}\n`, 'utf8')
+    writeJsonAtomic(aliasFile(home), {aliases: ordered(aliases)})
   } catch (error) {
     if (error instanceof DiagnosticError) throw error
     unwritable()

@@ -17,8 +17,10 @@ an alias already names the target, and its result is reused per working
 directory for 30 seconds instead of spawning three git processes on every call.
 A stale entry can only make the shortcut miss; the remote flow still decides.
 
-Run `npm run check` here, then `npm run pack:check` to validate the npm tarball,
-or pack with `npm pack --cache G:/project/code-search/toolchain/npm-cache`.
+Run `npm run verify` here (typecheck, tests, build, tarball check), then pack with
+`npm pack --cache G:/project/code-search/toolchain/npm-cache`.
+`npm run pack:prune` reports stale `dsh-code-search-*.tgz` files and only deletes
+them with `--apply`; `--keep N` sets how many recent packs stay.
 The resulting `dsh-code-search-<version>.tgz` stays in this maintained directory.
 Install the resulting package into the target DSH profile and set `nodeUrl`
 in that profile's patch. Do not edit installed `lib/` files.
@@ -47,15 +49,54 @@ Search results are compact: each hit carries a short `ref`, path, line, fixed
 `commit` (a full 40- or 64-character git hash), and a clipped preview. Hits
 without a full commit, a non-blank path, or a safe positive line are skipped and
 counted in `skipped`; a batch with no usable hit is `unknown`, never fixed
-evidence. `code({ref})` opens a 100-line window at the recorded commit, so the
-agent never passes `commit` or `path` itself; a node window outside the request
-is reported as `unknown` instead of being relabeled. When a branch is not
-indexed yet, the plugin calls `/sync` once and retries the search.
+evidence.
+
+A search returns at most 20 hits. When the node window holds more, the reply
+carries `more: {cursor, remaining}` and the next page is read with
+`code({cursor})` — no extra node request, and the same cursor can be read twice
+concurrently without advancing anything. Cursors are immutable snapshots with a
+10-minute TTL and are capped at 50 live entries; an expired cursor is
+`status: "expired"` and needs a fresh search.
+
+`code({ref})` opens a window at the recorded commit, so the agent never passes
+`commit` or `path` itself. The window defaults to 20 lines above and 79 below
+(100 lines, the node limit is 300); `before`/`after` adjust it and a total above
+300 is rejected as `invalid` with `expected`/`received`. `code({refs: [...]})`
+opens up to three hits in one call and reports per-entry status, so one expired
+ref does not hide the rest. A node window outside the request is reported as
+`unknown` instead of being relabeled. When a branch is not indexed yet, the
+plugin calls `/sync` once with a bounded 90-second budget and retries the search;
+if indexing is still running the reply is `status: "indexing"`.
+
 Every code result carries the same `taskId`; pass it back on follow-up calls so
 the whole investigation stays under one task. An invalid `taskId` is rejected
-with `status: "invalid"` before any node call. When a different `taskId` is
+with `status: "invalid"` before any node call. Confirmed targets are keyed per
+`taskId`, and a call without a `taskId` reuses the session's most recent target,
+so two parallel tasks cannot overwrite each other. When a different `taskId` is
 passed, opening a `ref` from another task adds `sourceTaskId`, so reused evidence
 is never mistaken for this task's own result.
+
+Status vocabulary is fixed and shared by the tools and the result cards:
+`ready`, `ok`, `indexing`, `need_repo`, `need_branch`, `unknown`, `invalid`,
+`expired`, `not_found`, `denied`, `unavailable`, `error`, `aborted`.
+`unavailable` is reserved for transport failures and an unreachable node
+(DNS, refused, reset, timeout, TLS, malformed response, Zoekt down); a node that
+answers but fails (`SERVICE_FAULT`, `HTTP_ERROR`) is `status: "error"` with a
+`requestId` and no gateway detour, so one server-side 500 does not reroute the
+whole search path.
+
+`code_server` reports the address plus `source` (`saved` / `config` / `none`),
+the TLS mode (`verify` / `insecure`) and, with `stats: true`, process counters
+(calls, status distribution, failure reasons, catalog cache hit/miss). `reset:
+true` clears the saved address after approval and falls back to the configured
+one. Changing or clearing the address always requires host approval; without an
+approval provider the call fails closed. TLS verification stays off by default
+to match existing self-signed nodes, and startup logs one `insecure-transport`
+warning so the choice is visible rather than implicit; set `tlsVerify: true` to
+verify certificates. Local state (`node.json`, `aliases.json`) is written
+atomically (temp file + fsync + rename), so a crash cannot leave half a JSON
+document behind.
+
 
 The node exposes `POST /repos` (`keyword` optional, returns `repoId`, `gitUrl`,
 and `name`, never branches) and `POST /branches` (`repoId`, `gitUrl`, optional
