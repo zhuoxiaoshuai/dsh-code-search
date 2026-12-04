@@ -4,7 +4,7 @@
  * 从 Resolver 里拆出来：这些是纯函数（输入节点返回，输出卡片/文案），
  * 状态机（确认、翻页、ticket 发放）仍留在 resolver.ts。
  */
-import { dispatchAlias, validBranch, type CodeAlias } from './alias.ts'
+import { dispatchAlias, type CodeAlias } from './alias.ts'
 import { DiagnosticError, diagnostic } from './diagnostics.ts'
 import type { LocalGit, LocalGitSource } from './local-git.ts'
 import { branchUpdatedAt, hostPath, looksLikeRepo, repoDisplayName, shortBranch, suggestBranches } from './resolve.ts'
@@ -18,14 +18,6 @@ const REPO_PAGE_MAX = 50
 const RESOLUTION_ID_PATTERN = /^r_[0-9a-f]{12}$/
 
 /** 分页元信息：服务端返回的总数与本页进度，直接透给模型决定是否翻页。 */
-type BranchPage = {
-  items: RankedBranch[]
-  total: number
-  page: number
-  pageSize: number
-  hasMore: boolean
-}
-
 type BranchPageMeta = {
   total: number
   page: number
@@ -195,16 +187,6 @@ function updatedLabel(raw: string | undefined): string {
   return new Date(stamp * 1000).toISOString().slice(0, 10)
 }
 
-/** 传输类故障说明节点本身不可用，换接口也只会再失败一次；其余错误都可以退回本地兜底。 */
-const TRANSPORT_REASONS = new Set([
-  'TIMEOUT', 'CONNECTION_REFUSED', 'CONNECTION_RESET', 'NETWORK_UNREACHABLE', 'DNS_FAILED', 'ABORTED',
-  'TLS_UNTRUSTED', 'TLS_EXPIRED', 'TLS_HOSTNAME', 'TLS_FAILED', 'TLS_CA_UNAVAILABLE',
-])
-
-function recoverable(error: unknown): boolean {
-  return error instanceof DiagnosticError && !TRANSPORT_REASONS.has(error.diagnostic.reason)
-}
-
 function repoEntryToRanked(repo: RepoEntry): RankedRepo {
   return {
     repoId: repo.repoId,
@@ -253,49 +235,6 @@ function notFound(intent: string): Record<string, unknown> {
     message: '节点没有配置任何仓库。请确认节点 GIT_CONFIG_FILE 中的仓库列表。',
     next: '告知用户节点没有配置任何仓库，并让管理员检查节点仓库配置；不要重试，也不要自己猜仓库。',
   }
-}
-
-function readServerRepos(data: unknown): RankedRepo[] | undefined {
-  const source = data && typeof data === 'object' ? (data as {repositories?: unknown}).repositories : undefined
-  if (!Array.isArray(source)) return undefined
-  const candidates: RankedRepo[] = []
-  source.forEach((raw, index) => {
-    if (!raw || typeof raw !== 'object') return
-    const item = raw as {repoId?: unknown; gitUrl?: unknown; name?: unknown}
-    if (typeof item.repoId !== 'string' || typeof item.gitUrl !== 'string') return
-    candidates.push({
-      repoId: item.repoId,
-      gitUrl: item.gitUrl,
-      displayName: typeof item.name === 'string' && item.name ? item.name : repoDisplayName(item.gitUrl),
-      branches: [],
-      score: 1000 - index,
-      matchedBy: '服务端匹配',
-    })
-  })
-  return candidates
-}
-
-function readServerBranchPage(data: unknown, keyword: string): BranchPage | undefined {
-  const source = data && typeof data === 'object' ? (data as {branches?: unknown}).branches : undefined
-  if (!Array.isArray(source)) return undefined
-  const meta = (data && typeof data === 'object' ? data : {}) as {total?: unknown; page?: unknown; pageSize?: unknown; hasMore?: unknown}
-  const wanted = keyword.trim() !== ''
-  const items: RankedBranch[] = []
-  source.forEach((raw, index) => {
-    if (!raw || typeof raw !== 'object') return
-    const item = raw as {name?: unknown; exact?: unknown; lastUpdated?: unknown}
-    if (typeof item.name !== 'string' || !validBranch(item.name)) return
-    items.push({
-      name: item.name,
-      score: item.exact === true ? 1000 : wanted ? 500 - index : 0,
-      matchedBy: wanted ? '服务端匹配' : '建议',
-      ...(typeof item.lastUpdated === 'string' && item.lastUpdated ? {lastUpdated: item.lastUpdated} : {}),
-    })
-  })
-  const total = typeof meta.total === 'number' && meta.total >= 0 ? meta.total : items.length
-  const page = typeof meta.page === 'number' && meta.page >= 1 ? meta.page : 1
-  const pageSize = typeof meta.pageSize === 'number' && meta.pageSize >= 1 ? meta.pageSize : Math.max(items.length, BRANCH_PAGE_DEFAULT)
-  return {items, total, page, pageSize, hasMore: meta.hasMore === true}
 }
 
 function branchAsk(
@@ -353,11 +292,8 @@ export {
   repoAsk,
   branchAsk,
   notFound,
-  recoverable,
   repoEntryToRanked,
   branchTokens,
   stripCodeNoise,
-  readServerRepos,
-  readServerBranchPage,
 }
-export type {BranchPage, BranchPageMeta, BranchPageInfo, AskOption}
+export type {BranchPageMeta, BranchPageInfo, AskOption}

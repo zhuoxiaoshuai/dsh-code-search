@@ -2,6 +2,21 @@
 
 本文件从 0.5.68 起记录；0.5.0–0.5.31 的构建产物已归档到 `artifacts/`，没有可追溯的代码历史。
 
+## 0.7.0 — 2026-12-05
+
+定位链路分层批次：只动本插件内部结构与索引等待方式，节点契约未改。
+
+### 功能
+- 索引等待改异步：`INDEX_PENDING` 时立即返回 `status: "indexing"` + `syncStarted` + `retryAfterMs`（60 秒），`/sync` 在后台跑，同一 `repoId`+分支只跑一条；同步不跟随调用方 signal，取消只结束本次工具调用。`Config.asyncIndexing: false` 恢复原「等 `/sync` 完再重试一次」的行为。实测首次 2.0 ms 返回，重复调用 3.3 ms 且不重复同步，1.4 秒后 `ready`（此前最长可挂 90 秒）。
+- 本地 git 惰性恢复：`code({repo})` 把 provider 交给 resolver，别名命中时 0 次探测（此前被改回 eager，别名命中也要付三条 git 进程）。
+
+### 工程
+- 定位链路拆分：新增 `protocol.ts`（`/repos`、`/branches` 的唯一解析入口）、`catalog.ts`（节点读取、缓存键、可恢复错误折叠）、`repo-stage.ts`（仓库阶段）、`branch-stage.ts`（分支阶段）、`branch-page.ts`（建议窗口与翻页）、`branch-card.ts`（单分支卡与 ticket 发放）、`stage.ts`（共享依赖）。`resolver.ts` 从 592 行降到 92 行，只做参数校验与 stage 分派；`server-api.ts` 与 resolver 里两套 `/repos` 解析、两份 `TRANSPORT_REASONS` 收敛为一套。
+- 新增 `perf/guard.mjs` 与 `npm run perf:guard`：5 次中位数、阈值 ×3（rankRepos 300 / rankBranches 1000 / 冷启动 3 次工具调用 / 热路径查询 / 本地 git 缓存命中），纳入 `npm run verify`。
+- 新增 `test/contracts.test.mjs`：锁 13 个状态词、`code` 参数集、检索/打开窗口、65 s 与 90 s 预算、目录缓存参数、网关退路范围，以及 `/repos`「一份解析、两种投影」的契约。
+- 新增 `test/tls.test.mjs` + 自签名证书 fixture：默认模式可连自签名节点；`tlsVerify: true` 以 `TLS_*` 原因拒绝；`setTlsVerify` 切换只影响下一次请求。
+- 测试 185 → 197（新增 contracts 9、tls 3）。
+
 ## 0.6.0 — 2026-12-05
 
 功能与工程优化批次（只改插件功能与工程，节点契约与宿主契约未改）。

@@ -76,39 +76,32 @@ test('SearchNode rejects a pre-aborted call without sending a request', async ()
   }
 })
 
-test('a long /sync observes exec.signal and returns a structured cancellation', async () => {
+test('a pending index returns indexing immediately while /sync runs in the background', async () => {
   const record = {repoId: 'repo', gitUrl: 'https://git.example/team/pay', branch: 'refs/heads/main'}
   const resolver = {
     tickets: {read: () => record},
     resolve: async () => ({status: 'ready', ticket: 'ticket', repo: record, branch: 'main'}),
   }
   const calls = []
-  let syncStarted
-  const started = new Promise(resolve => {
-    syncStarted = resolve
-  })
+  let releaseSync
   const tool = new CodeTool(resolver, async (path, _input, timeoutMs, signal) => {
     calls.push({path, timeoutMs, signal})
     if (path === '/search') throw aborted('INDEX_PENDING')
-    assert.equal(path, '/sync')
-    syncStarted()
-    return new Promise((_resolve, reject) => {
-      signal.addEventListener('abort', () => reject(signal.reason), {once: true})
+    return new Promise(resolve => {
+      releaseSync = resolve
     })
   }, () => 'http://node.example')
-  const controller = new AbortController()
-  const pending = tool.execute({repo: 'pay', query: 'needle'}, {sessionKey: 'session', signal: controller.signal})
-  await started
-  assert.equal(calls[0].signal, controller.signal)
-  // 同步是有界操作：不再用 31 分钟的“拉取”预算，超过 90 秒就交给 indexing 状态。
+  const result = JSON.parse(await tool.execute({repo: 'pay', query: 'needle'}, {sessionKey: 'session'}))
+  assert.equal(result.status, 'indexing')
+  assert.equal(result.syncStarted, true)
+  assert.equal(result.retryAfterMs, 60_000)
+  // 同步是有界操作：仍用 90 秒预算，但不再占住本次工具调用。
+  assert.equal(calls[1].path, '/sync')
   assert.equal(calls[1].timeoutMs, syncTimeoutMs)
   assert.ok(syncTimeoutMs <= 120_000)
-  controller.abort(new Error('stop searching'))
-  const result = JSON.parse(await pending)
-  assert.equal(result.status, 'aborted')
-  assert.equal(result.reason, 'ABORTED')
-  assert.equal(result.retryable, false)
-  assert.match(result.next, /不要自动重试/)
+  // 后台索引不跟随调用方 signal：取消只结束工具调用，不该打断服务端建索引。
+  assert.equal(calls[1].signal, undefined)
+  releaseSync({status: 'READY'})
 })
 
 test('Resolver never treats caller cancellation as a recoverable node error', async () => {

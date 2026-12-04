@@ -1,6 +1,6 @@
 {
   "name": "dsh-code-search",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "type": "module",
   "main": "lib/index.js",
   "description": "Code search tools for DSH",
@@ -42,12 +42,13 @@
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test test/*.test.mjs",
     "check": "npm run typecheck && npm test && npm run build",
-    "verify": "npm run typecheck && npm test && npm run build && npm run pack:check",
+    "verify": "npm run typecheck && npm test && npm run build && npm run perf:guard && npm run pack:check",
     "prepack": "npm run pack:prepare",
     "pack:prepare": "npm run build",
     "pack:prepare:full": "npm run check",
     "pack:tgz": "npm pack",
     "pack:check": "node --experimental-strip-types --test test/package.check.mjs",
+    "perf:guard": "node --experimental-strip-types --no-warnings perf/guard.mjs",
     "pack:prune": "node scripts/prune-packs.mjs"
   }
 }

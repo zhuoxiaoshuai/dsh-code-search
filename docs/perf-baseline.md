@@ -8,8 +8,8 @@
 | 场景 | 请求次数 | 耗时 |
 |---|---|---|
 | `code({repo})` 精确命中 → 确认仓库 → 确认分支 → 检索 | 3（`/repos`、`/branches`、`/search`） | 30–45 ms（不含本地 git） |
-| 分支未索引（`INDEX_PENDING`） | 5（`+ /sync`、`+ /search`） | `/sync` 可挂至 31 分钟 |
-| 仓库 keyword 零命中 | 2（keyword + 全量 `/repos`） | 冷启动 2 个 RTT |
+| 分支未索引（`INDEX_PENDING`） | 3（`/search`、后台 `/sync`、下次 `/search`） | 首次 2 ms 返回 `indexing`；`/sync` 不再占住调用 |
+| 仓库 keyword 零命中 | 2（keyword + 全量 `/repos`） | 冷启动 2 个 RTT；同参数第二次 0 请求 |
 | `code({ref})` 打开 100 行 | 1（`/open`） | — |
 
 Node ≥19 默认 `keepAlive: true`，整条交互复用 1 条 TCP 连接，无握手放大。
@@ -38,8 +38,39 @@ Node ≥19 默认 `keepAlive: true`，整条交互复用 1 条 TCP 连接，无�
 | ResultStore 写 20 条（满 500） | 0.56 ms |
 | 回包 `tag()` 二次序列化（6.6 KB） | 0.02 ms |
 
-## 4. 复现方式
+## 4. 0.7.0 复测（生产装配：60 s 目录缓存 + 异步索引）
 
-- 探针脚本未入库；复跑时用 `node --experimental-strip-types` 直接导入 `src/*.ts`，假节点按 README 的 `/repos`、`/branches`、`/search`、`/open`、`/sync` 契约实现。
+同一台机器，假节点每请求 25 ms；用 `apply(ctx, {nodeUrl})` 走真实装配。
+
+| 场景 | 请求次数 | 耗时 |
+|---|---|---|
+| `code({repo})` 冷启动（仓库卡） | 1 `/repos` | 42.4 ms（含 25 ms 网络） |
+| 同 keyword 再来一次（缓存命中） | 0 | 0.6 ms |
+| 仓库确认 → 分支卡（冷） | 1 `/branches` | 27.7 ms |
+| 分支确认 → 首次检索 | 1 `/search` | 31.1 ms |
+| 同目标重复检索（target 已缓存） | 1 `/search` | 31.3 ms |
+| keyword 零命中 + 全量兜底（冷） | 2 `/repos` | 63.4 ms |
+| 同参数再走一次（两段都命中） | 0 | 0.5 ms |
+| `INDEX_PENDING` 首次 | `/search` + 后台 `/sync` | 2.0 ms 返回 `indexing` |
+| 同步进行中重复调用 | 0 新 `/sync` | 3.3 ms，`syncStarted:false` |
+| 同步完成后 | 1 `/search` | 1.4 ms，`ready` |
+
+`code_server stats:true` 的 `catalog` 命中统计：上表序列共 3 次命中、4 次未命中。
+
+## 5. 性能守卫（`npm run perf:guard`）
+
+5 次取中位数，阈值 = 基线 ×3（本机实测括号内）：
+
+| 项目 | 阈值 | 实测 |
+|---|---|---|
+| `rankRepos(300)` | 12 ms | 4.2 ms |
+| `rankBranches(1000)` | 20 ms | 4.0 ms |
+| 冷启动 3 次工具调用（进程内假节点） | 25 ms | 2.2 ms |
+| 热路径查询（已缓存 target） | 10 ms | 2.5 ms |
+| 本地 git 缓存命中读取 | 3 ms | <0.1 ms |
+
+## 6. 复现方式
+
+- 探针脚本：仓库内 `perf/guard.mjs` 是可重跑的守卫；端到端/缓存探针未入库，复跑时用 `node --experimental-strip-types` 直接导入 `src/*.ts`，假节点按 README 的 `/repos`、`/branches`、`/search`、`/open`、`/sync` 契约实现。
 - 计时边界：单次 `CodeTool.execute` 的 wall time；本地 git 为 `readLocalGit` 的 promise 完成时间。
 - 注意：以上为合成数据与本机 IO，不代表真实 Zoekt 节点或大仓库表现。

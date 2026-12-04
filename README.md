@@ -65,8 +65,10 @@ concurrently without advancing anything. Cursors are immutable snapshots with a
 opens up to three hits in one call and reports per-entry status, so one expired
 ref does not hide the rest. A node window outside the request is reported as
 `unknown` instead of being relabeled. When a branch is not indexed yet, the
-plugin calls `/sync` once with a bounded 90-second budget and retries the search;
-if indexing is still running the reply is `status: "indexing"`.
+plugin returns `status: "indexing"` with `syncStarted` and `retryAfterMs`
+immediately and builds the index in the background (`/sync`, bounded 90 seconds
+per branch, one job per branch); `asyncIndexing: false` restores the blocking
+sync-and-retry behavior.
 
 Every code result carries the same `taskId`; pass it back on follow-up calls so
 the whole investigation stays under one task. An invalid `taskId` is rejected
@@ -107,3 +109,9 @@ gets the full repository list or manual branch input instead.
 (the node re-checks them every five minutes). `/search` returns a single-line
 `preview` per match; `/open` returns at most 300 lines at the recorded commit.
 Git username and token stay in the server environment.
+
+`npm run verify` is the single release gate: typecheck, full test suite,
+esbuild bundle, `perf/guard.mjs` (median of five runs, budget = 3× the recorded
+baseline) and the tarball check. The guard covers local ranking, the local-git
+cache hit path and a three-call in-memory flow, so a reintroduced synchronous
+cost on the hot path fails the build.

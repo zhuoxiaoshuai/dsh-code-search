@@ -97,12 +97,22 @@ export class CodeTool {
   private nodeUrl: () => string
   private sessions = new Map<string, Session>()
   private metrics?: Metrics
+  /** 索引未就绪时先回 indexing，/sync 在后台跑；关了它则退回同步等待。 */
+  private asyncIndexing: boolean
+  private syncs = new Map<string, Promise<void>>()
 
-  constructor(resolver: Resolver, callNode: NodeCall, nodeUrl: () => string, metrics?: Metrics) {
+  constructor(
+    resolver: Resolver,
+    callNode: NodeCall,
+    nodeUrl: () => string,
+    metrics?: Metrics,
+    options: {asyncIndexing?: boolean} = {},
+  ) {
     this.resolver = resolver
     this.callNode = callNode
     this.nodeUrl = nodeUrl
     this.metrics = metrics
+    this.asyncIndexing = options.asyncIndexing !== false
   }
 
   async execute(args: Record<string, unknown>, options: CodeOptions = {}): Promise<string> {
@@ -190,10 +200,10 @@ export class CodeTool {
     if (!repo) return await this.startWithoutRepo(session, query, branch, taskId, signal)
     // 重新定位仓库时丢弃本任务的上一个目标，避免无仓库的后续搜索误用旧仓库。
     this.forgetTarget(session, taskId)
-    const localGit = options.localGit ? await options.localGit(signal) : undefined
+    // 本地 git 只做名称加速：交给 resolver 在别名落空后再取，别名命中时不付三条 git 进程。
     const result = await this.resolver.resolve(
       {intent: repo, ...(branch ? {branchName: branch} : {})},
-      localGit,
+      options.localGit,
       signal,
     )
     return await this.settle(result, session, query, taskId, signal)
@@ -280,6 +290,16 @@ export class CodeTool {
     } catch (error) {
       throwIfAborted(signal)
       if (!indexPending(error)) throw error
+      // 异步：先回 indexing，索引在后台构建；同分支的并发/重复调用复用同一个任务。
+      if (this.asyncIndexing) {
+        const syncStarted = this.startIndexing(record)
+        return {
+          status: 'indexing',
+          syncStarted,
+          retryAfterMs: INDEX_RETRY_MS,
+          next: `索引已在后台触发${syncStarted ? '' : '（沿用进行中的同步）'}：等 ${INDEX_RETRY_MS / 1000} 秒后用同一参数再查一次；不要立即重复调用。`,
+        }
+      }
       try {
         await this.callNode('/sync', {repoId: record.repoId, gitUrl: record.gitUrl, branch: record.branch}, syncTimeoutMs, signal)
         data = await this.callNode('/search', payload, undefined, signal)
@@ -351,6 +371,27 @@ export class CodeTool {
             : '看上下文传 ref；换条件重新传 query。')
         : '没有命中，换关键词或搜索式后重试。',
     }
+  }
+
+  /**
+   * 后台索引任务：同一 repoId+branch 只跑一条，完成后自动摘除。
+   * 不带调用方 signal：调用方取消只结束本次工具调用，不该打断服务端的索引。
+   */
+  private startIndexing(record: Pick<ResultRecord, 'repoId' | 'gitUrl' | 'branch'>): boolean {
+    const key = `${record.repoId}|${record.gitUrl}|${record.branch}`
+    if (this.syncs.has(key)) return false
+    // 后台失败只影响下一次检索（仍会回 INDEX_PENDING），不产生未处理的 rejection。
+    const job = this.callNode(
+      '/sync',
+      {repoId: record.repoId, gitUrl: record.gitUrl, branch: record.branch},
+      syncTimeoutMs,
+      undefined,
+    ).then(() => undefined, () => undefined)
+    this.syncs.set(key, job)
+    void job.finally(() => {
+      if (this.syncs.get(key) === job) this.syncs.delete(key)
+    })
+    return true
   }
 
   /** 续读：页令牌不可变，读一次只派生下一页，不会推进共享游标。 */

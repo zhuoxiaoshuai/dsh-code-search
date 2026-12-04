@@ -12,7 +12,7 @@ function nodeError(reason) {
   return new DiagnosticError(diagnostic(reason, reason, 'node', undefined, undefined))
 }
 
-function harness(overrides = {}) {
+function harness(overrides = {}, options = {}) {
   const calls = []
   const call = async (path, input, timeoutMs) => {
     calls.push({path, input, timeoutMs})
@@ -32,7 +32,7 @@ function harness(overrides = {}) {
     throw new Error(`unexpected ${path}`)
   }
   const resolver = new Resolver((path, input) => call(path, input), () => [])
-  return {tool: new CodeTool(resolver, call, () => nodeUrl), calls}
+  return {tool: new CodeTool(resolver, call, () => nodeUrl, undefined, options), calls}
 }
 
 function parse(value) {
@@ -81,7 +81,7 @@ test('should open the stored commit without asking for commit or path', async ()
   assert.equal(calls.at(-1).input.path, 'src/pay.ts')
 })
 
-test('should sync once and retry when the branch is not indexed', async () => {
+test('should sync once and retry when the branch is not indexed (asyncIndexing off)', async () => {
   let searches = 0
   const {tool, calls} = harness({
     search: () => {
@@ -89,13 +89,69 @@ test('should sync once and retry when the branch is not indexed', async () => {
       if (searches === 1) throw nodeError('INDEX_PENDING')
       return {matches: [{commit: 'b'.repeat(40), path: 'src/pay.ts', line: 3, preview: 'ok'}]}
     },
-  })
+  }, {asyncIndexing: false})
   const ready = await confirm(tool)
   const result = parse(await tool.execute({query: 'count'}, {}))
   assert.equal(result.status, 'ready')
   assert.equal(result.matches.length, 1)
   assert.equal(calls.filter(call => call.path === '/sync').length, 1)
   assert.equal(calls.at(-1).path, '/search')
+})
+
+test('a pending index returns indexing immediately and syncs once in the background', async () => {
+  let synced = false
+  let releaseSync
+  const syncJob = new Promise(resolve => {
+    releaseSync = resolve
+  })
+  const matches = [{commit: 'b'.repeat(40), path: 'src/pay.ts', line: 3, preview: 'ok'}]
+  const {tool, calls} = harness({
+    search: () => {
+      if (!synced) throw nodeError('INDEX_PENDING')
+      return {matches}
+    },
+    sync: () => syncJob,
+  })
+  await confirm(tool)
+  const first = parse(await tool.execute({query: 'count'}, {}))
+  assert.equal(first.status, 'indexing')
+  assert.equal(first.syncStarted, true)
+  assert.equal(first.retryAfterMs, 60_000)
+  // 同参数第二次：沿用进行中的同步，不再多打一次 /sync。
+  const second = parse(await tool.execute({query: 'count'}, {}))
+  assert.equal(second.status, 'indexing')
+  assert.equal(second.syncStarted, false)
+  assert.equal(calls.filter(call => call.path === '/sync').length, 1)
+
+  synced = true
+  releaseSync({status: 'READY'})
+  await new Promise(resolve => setTimeout(resolve, 0))
+  const third = parse(await tool.execute({query: 'count'}, {}))
+  assert.equal(third.status, 'ready')
+  assert.equal(third.matches.length, 1)
+  assert.equal(calls.at(-1).path, '/search')
+})
+
+test('a failed background sync surfaces on the next search instead of crashing', async () => {
+  let searches = 0
+  const {tool, calls} = harness({
+    search: () => {
+      searches += 1
+      throw nodeError('INDEX_PENDING')
+    },
+    sync: async () => {
+      throw nodeError('SERVICE_FAULT')
+    },
+  })
+  await confirm(tool)
+  const first = parse(await tool.execute({query: 'count'}, {}))
+  assert.equal(first.status, 'indexing')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  const second = parse(await tool.execute({query: 'count'}, {}))
+  assert.equal(second.status, 'indexing')
+  assert.equal(second.syncStarted, true)
+  assert.equal(searches, 2)
+  assert.equal(calls.filter(call => call.path === '/sync').length, 2)
 })
 
 test('should carry one task id from search to open', async () => {

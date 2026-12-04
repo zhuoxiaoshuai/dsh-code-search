@@ -20,7 +20,7 @@ const PLUGIN_VERSION = typeof __PLUGIN_VERSION__ === 'string' && __PLUGIN_VERSIO
 export const name = 'code-search'
 // `approval`：更换搜索节点等于决定「代码发往哪个服务器」，必须走宿主人工审批。
 export const inject = ['tools', 'approval']
-export const Config = z.object({nodeUrl: z.string().default(''), tlsVerify: z.boolean().default(false)})
+export const Config = z.object({nodeUrl: z.string().default(''), tlsVerify: z.boolean().default(false), asyncIndexing: z.boolean().default(true)})
 
 /** 节点地址来源：回答「现在连的是谁配的」，排查时比地址本身更有用。 */
 type NodeSource = 'saved' | 'config' | 'none'
@@ -67,7 +67,7 @@ async function approveNodeChange(
   })
 }
 
-export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boolean}): void {
+export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boolean; asyncIndexing?: boolean}): void {
   const log = (line: string) => {
     const level = JSON.parse(line).level
     const method = level === 'ERROR' ? 'error' : level === 'WARN' ? 'warn' : 'info'
@@ -111,6 +111,7 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
     (path, input, timeoutMs, signal) => node.call(path, input, timeoutMs, undefined, signal),
     () => node.endpoint(),
     metrics,
+    {asyncIndexing: config.asyncIndexing !== false},
   )
   const safeError = (e: unknown, operation = 'request') => {
     const d = report(log, e, operation)

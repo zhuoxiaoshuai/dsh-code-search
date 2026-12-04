@@ -1,6 +1,6 @@
 # AGENTS.md — dsh-code-search 开发约定
 
-本插件（dsh-code-search，当前 0.6.0）是 **host-only 的 DSH 0.2.x 插件**：只注册宿主工具
+本插件（dsh-code-search，当前 0.7.0）是 **host-only 的 DSH 0.2.x 插件**：只注册宿主工具
 （`code` / `code_server` / `code_alias`），没有 browser/client 入口、没有连接层。
 目标基线：**dsh >= 0.2.2-rc.2 < 0.3.0，node >= 24**（2026-12-05 定）。
 宿主契约以 `node_modules/@deepseek-ai/*/lib/types/**/*.d.ts` 为准，不猜。
@@ -40,8 +40,9 @@
 ## 5. 节点契约（不可擅自扩展）
 
 - 接口：`POST /repos {keyword?}`、`POST /branches {repoId, gitUrl, keyword?, page?, pageSize?}`、`POST /search`、`POST /open`（≤300 行）、`POST /sync`。
-- `/sync` 是有界操作：插件侧 90 秒（`syncTimeoutMs`），超时转 `indexing`。历史上那个 31 分钟的"首次克隆"预算已废弃，不要再加回来。
-- 节点故障语义：`INDEX_PENDING` 才触发一次 `/sync` 重试；其它错误直接上报。
+- `/sync` 是有界操作：插件侧 90 秒（`syncTimeoutMs`）。`INDEX_PENDING` 默认**异步**处理：立即回 `status: indexing` + `syncStarted`，`/sync` 在后台跑，同一分支只跑一条；`Config.asyncIndexing: false` 才退回同步等待（等 `/sync` 完成后重试一次 `/search`）。历史上那个 31 分钟的"首次克隆"预算已废弃，不要再加回来。
+- 后台同步不跟随调用方 signal：取消只结束本次工具调用，不中断服务端建索引。
+- 节点故障语义：`INDEX_PENDING` 触发 `/sync`（默认后台、同分支去重）；其它错误直接上报。
 - 老节点缺 `keyword` / `/branches` 时退回全量列表或手输分支；这条兼容路径有测试守着。
 
 ## 6. 传输与本地状态
@@ -55,16 +56,24 @@
 ## 7. 缓存与计数
 
 - `/repos`、`/branches` 的短缓存只在生产装配（`index.ts`）开启，TTL 60 秒、上限 64、并发未命中共享同一次请求、失败不缓存。**单测里必须关闭**：`test/resolver*.test.mjs` 断言的是精确的节点调用序列与计数。
+- 已知限制：共享 pending 绑定首个调用方的 signal，首个调用方取消会让同批等待者一起失败（pending 随即清除，下一次调用重新发起）。同一会话内的取消通常意味着整体停止，故暂维持此约定；若要支持「单个调用取消不影响同批」，需改成共享请求不带 signal + 每个调用方各自 race，并补并发取消测试。
 - 计数只记状态与失败原因（`Metrics`），不落检索内容；原因键有 40 个上限。`code_server stats:true` 是唯一出口，不引入指标库或导出。
 
 ## 8. 验证与发版
 
-- `npm run verify`：`tsc --noEmit` → 全量测试 → esbuild 构建 → 打包检查（tarball 只含 `lib/index.js`、`lib/index.js.map`、`cordis.patch.yml`、`package.json`、`README.md`，且 bundle 里不得出现 client/connection 痕迹）。
+- `npm run verify`：`tsc --noEmit` → 全量测试 → esbuild 构建 → 性能守卫（`perf/guard.mjs`，5 次中位数、阈值 ×3） → 打包检查（tarball 只含 `lib/index.js`、`lib/index.js.map`、`cordis.patch.yml`、`package.json`、`README.md`，且 bundle 里不得出现 client/connection 痕迹）。
 - 新增行为必须有测试；改状态词、改窗口默认值、改 TTL 都要同步改断言，不要只改实现。
 - `npm run pack:prune` 只报告历史 tgz，`--apply` 才删除；不要手工 `rm` 打包产物。
 - 发版：改 `version` → 写 `CHANGELOG.md` → `npm run verify` → `npm pack`。版本号与 CHANGELOG 必须对应同一次改动。
 
-## 9. 明确不做（评审批次已确认）
+## 9. 模块职责（定位链路分层）
+
+- 改 `/repos`、`/branches` 的字段判定只改 `protocol.ts`：`readRepoList` 是唯一解析点，`readRepoCandidates` / `readRepoEntries` 只是投影。不要再新增第二个 `/repos` 解析器。
+- 节点读取、缓存键与可恢复错误折叠只放 `catalog.ts`；`isRecoverable` 有意不等同于 `status.ts` 的 `TRANSPORT_REASONS`（后者面向对外 status，把 `DEPENDENCY_UNAVAILABLE` 也算 unavailable，但那仍允许回退全量列表）。
+- 状态机按阶段分文件：`repo-stage.ts`（别名/本地/模糊/全量/原话）、`branch-stage.ts`（别名分支/手输/选项确认）、`branch-page.ts`（建议窗口与翻页）、`branch-card.ts`（单分支卡与 ticket 发放）。`resolver.ts` 只做参数校验与 stage 分派，保持在 100 行以内。
+- 阶段之间只允许 `repo-stage → branch-stage` 单向依赖；两个阶段都通过 `Stages`（`stage.ts`）拿 catalog、resolutions、tickets，禁止跨文件读对方私有状态。
+
+## 10. 明确不做（评审批次已确认）
 
 按 path 直读、节点 offset/大窗口、跨仓检索、会话互斥锁、抽公共 plugin-kit、presentCall/toolview 扩展、指标导出、跨进程文件锁。
 这些方向都需要同时改节点契约或宿主契约，不属于"只改本插件功能与工程"的范围。
