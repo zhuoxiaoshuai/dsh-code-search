@@ -7,7 +7,10 @@ The search service is the sibling `node-agent/`; Zoekt stays on the server loopb
 this directory; do not maintain a second copy there. The older implementation
 is retained only as an archived backup under `G:/project/code-search/deploy/backups/`.
 
-This is a host-only DSH 0.2.x plugin (Node.js >=24). It registers host tools;
+This is a host-only DSH 0.2.x plugin (Node.js; measured baseline 22.23.2, no hard floor).
+`engines.node` only filters obviously impossible installs; the build target is derived from it
+by `scripts/node-target.mjs`. A lower runtime is not blocked — it logs `low-node-runtime` once
+and reports its own errors unwrapped. It registers host tools;
 it has no browser entry, client manifest, or connection layer. Long searches,
 including branch indexing, honor the host tool execution's cancellation signal
 and return a structured `status: "aborted"` result.

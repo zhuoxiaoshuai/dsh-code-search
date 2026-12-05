@@ -1,5 +1,6 @@
 import { build } from 'esbuild'
 import { readFile } from 'node:fs/promises'
+import { nodeTarget } from './node-target.mjs'
 const pkg = JSON.parse(await readFile('package.json', 'utf8'))
 const external = ['@deepseek-ai/cordis', '@deepseek-ai/dsh-tools', '@deepseek-ai/schemastery']
 const result = await build({
@@ -8,7 +9,7 @@ const result = await build({
   bundle: true,
   platform: 'node',
   format: 'esm',
-  target: 'node24',
+  target: nodeTarget(pkg),
   external,
   sourcemap: true,
   sourcesContent: true,

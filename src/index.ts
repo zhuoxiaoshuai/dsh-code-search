@@ -89,6 +89,18 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
     node.setLogger(log)
     source = 'none'
   }
+  // 不卡 node 基线：低版本只提示，不阻断注册；真正不支持时按原始错误上报。
+  const nodeMajor = Number(process.versions.node.split('.')[0])
+  if (nodeMajor < 22) {
+    log(JSON.stringify({
+      time: new Date().toISOString(),
+      level: 'WARN',
+      component: 'dsh-code-search',
+      event: 'low-node-runtime',
+      version: process.versions.node,
+      why: '实测基线为 Node 22.23.2；更低版本不保证可用，出错时按原始堆栈上报，不做二次包装。',
+    }))
+  }
   if (node.endpoint() && !tlsVerify) {
     // 默认不校验证书是为兼容自签名节点；把风险显式写进日志，避免「隐式不安全」。
     log(JSON.stringify({

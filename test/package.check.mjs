@@ -5,8 +5,17 @@ import {mkdtempSync, readFileSync, rmSync, symlinkSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
+import {nodeTarget} from '../scripts/node-target.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
+
+test('build target and engines.node share one source', () => {
+  // 声明与产物语法必须同源：engines 收 18，target 就不能还是 24。
+  assert.equal(nodeTarget({engines: {node: '>=18'}}), 'node18')
+  assert.equal(nodeTarget({engines: {node: '>=22.23.2'}}), 'node22')
+  assert.throws(() => nodeTarget({engines: {node: 'latest'}}), /engines\.node/)
+  assert.throws(() => nodeTarget({}), /engines\.node/)
+})
 
 test('npm package is host-only, closed, source-mapped, and loadable', async () => {
   const temp = mkdtempSync(join(tmpdir(), 'code-search-pack-'))
@@ -44,7 +53,8 @@ test('npm package is host-only, closed, source-mapped, and loadable', async () =
     extract(['-xzf', tarPath(tarball), '-C', tarPath(temp)])
     const packageRoot = join(temp, 'package')
     const manifest = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'))
-    assert.equal(manifest.engines.node, '>=24')
+    assert.equal(manifest.engines.node, '>=18')
+    assert.equal(nodeTarget(manifest), 'node18')
     assert.equal(manifest.engines.dsh, '>=0.2.2-rc.2 <0.3.0')
     assert.equal(manifest.dsh.manifestVersion, 1)
     assert.deepEqual(manifest.dsh.bundle, {patch: './cordis.patch.yml'})
