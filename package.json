@@ -1,6 +1,6 @@
 {
   "name": "dsh-code-search",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "type": "module",
   "main": "lib/index.js",
   "description": "Code search tools for DSH",

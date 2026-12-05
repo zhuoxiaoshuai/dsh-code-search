@@ -1,6 +1,21 @@
 # Changelog
 
-本文件从 0.5.68 起记录；0.5.0–0.5.31 的构建产物已归档到 `artifacts/`，没有可追溯的代码历史。
+本文件从 0.5.68 起记录；0.5.0–0.5.31 没有可追溯的代码历史，对应构建产物已在 0.7.1 清理。
+
+## 0.7.1 — 2026-12-05
+
+修复上一轮架构评审剩余项；节点契约、宿主契约、`code` 参数语义不变。
+
+### 修复
+- Node 基线不再硬卡：`engines.node` 改 `>=18`，esbuild target 由 `scripts/node-target.mjs` 从 engines 推导，`test/package.check.mjs` 断言两者一致。低于实测基线不阻断，启动打一条 `low-node-runtime` WARN，错误按原始堆栈上报。
+- 会话默认目标指针收紧：`taskIdFor` 记录来源（`explicit` / `ref` / `pending` / `named` / `active` / `generated`），只有显式来源可写 `session.active`；续页、打开与纯生成任务不再改写「最近确认的目标」。新增 3 条并发/指针测试。
+- `code-tool.ts` 587 → 318 行：检索链路拆到 `search-flow.ts`、打开链路拆到 `open-flow.ts`，纯校验函数收敛到 `values.ts`，`putCapped` 并入 `ttl-map.ts`；`SEARCH_LIMIT` / `OPEN_*` 仍从 `code-tool` 导出，测试断言未改。
+- 文档：`docs/adr/0001`–`0003` 记录 TLS 默认、插件侧页令牌、异步索引三条决策（含替代方案与回滚）；README 加二级标题结构；AGENTS 补会话指针规则与 Node 基线单一来源。
+
+### 验证
+- `npm run verify`：typecheck / 200 测试 / build / perf guard / pack check 全绿。
+- perf guard 实测：`rankRepos` 2.73 ms（预算 12）、`rankBranches` 3.75 ms（20）、冷启动 1.56 ms（25）、热查询 1.41 ms（10）、本地 git 缓存 0 ms（3）。
+- 清理 `artifacts/` 下 20 个 0.5.x 归档 tgz（0.5 MB），目录保留。
 
 ## 0.7.0 — 2026-12-05
 
