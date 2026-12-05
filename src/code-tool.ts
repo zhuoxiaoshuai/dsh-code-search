@@ -48,6 +48,9 @@ export const CODE_PARAMETERS = {
 
 type NodeCall = (path: string, input: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal) => Promise<Record<string, any>>
 type Session = {tickets: Map<string, string>; pending: Map<string, {query: string; taskId: string}>; active?: string}
+/** 任务编号的来源：决定它能不能改写会话默认目标指针。 */
+type TaskSource = 'explicit' | 'ref' | 'pending' | 'named' | 'active' | 'generated'
+type TaskRef = {taskId: string; source: TaskSource}
 type CodeOptions = {sessionKey?: string; taskId?: string; localGit?: (signal?: AbortSignal) => Promise<LocalGit | undefined>; signal?: AbortSignal}
 type Span = {before: number; after: number}
 
@@ -122,11 +125,11 @@ export class CodeTool {
     const cursor = text(args.cursor)
     if (cursor) return this.record(this.slice(cursor, options))
     const session = this.session(options.sessionKey)
-    const taskId = this.taskIdFor(args, options, session)
+    const task = this.taskIdFor(args, options, session)
     try {
-      return this.record(this.tag(await this.run(args, options, taskId, session), taskId))
+      return this.record(this.tag(await this.run(args, options, task, session), task.taskId))
     } catch (error) {
-      const body = this.tag(this.failure(error), taskId)
+      const body = this.tag(this.failure(error), task.taskId)
       return this.record(body, describe(error).reason)
     }
   }
@@ -143,28 +146,37 @@ export class CodeTool {
   /**
    * 任务编号优先级：显式 taskId → ref 归属 → 待确认卡片归属 → 会话最近确认的目标 → 新编号。
    * 显式给出新仓库/新短语时必定新开任务，避免续用上一个目标。
+   * 同时记录来源：只有显式来源才能移动会话默认目标指针。
    */
-  private taskIdFor(args: Record<string, unknown>, options: CodeOptions, session: Session): string {
-    if (options.taskId) return options.taskId
+  private taskIdFor(args: Record<string, unknown>, options: CodeOptions, session: Session): TaskRef {
+    if (options.taskId) return {taskId: options.taskId, source: 'explicit'}
     const ref = text(args.ref)
     if (ref) {
       const entry = this.results.read(ref)
-      if (entry?.taskId) return entry.taskId
+      if (entry?.taskId) return {taskId: entry.taskId, source: 'ref'}
     }
     const refs = Array.isArray(args.refs) ? args.refs : []
     for (const item of refs) {
       const entry = this.results.read(item)
-      if (entry?.taskId) return entry.taskId
+      if (entry?.taskId) return {taskId: entry.taskId, source: 'ref'}
     }
     // 回答某张卡片时沿用发起它的任务，否则新任务确认完目标会把旧任务的票覆盖掉。
-    const pending = session.pending.get(text(args.resolutionId))
-    if (pending) return pending.taskId
-    if (text(args.repo) || text(args.text)) return generatedTaskId()
-    return session.active ?? generatedTaskId()
+    // 没有暂存记录（模型漏回 taskId）时按会话默认目标推进，仍算显式来源：
+    // 这是用户在确认卡片，不是工具内部编号。
+    const resolutionId = text(args.resolutionId)
+    if (resolutionId) {
+      const pending = session.pending.get(resolutionId)
+      return {taskId: pending?.taskId ?? session.active ?? generatedTaskId(), source: 'pending'}
+    }
+    if (text(args.repo) || text(args.text)) return {taskId: generatedTaskId(), source: 'named'}
+    return session.active
+      ? {taskId: session.active, source: 'active'}
+      : {taskId: generatedTaskId(), source: 'generated'}
   }
 
-  private async run(args: Record<string, unknown>, options: CodeOptions, taskId: string, session: Session): Promise<string> {
+  private async run(args: Record<string, unknown>, options: CodeOptions, task: TaskRef, session: Session): Promise<string> {
     const {signal} = options
+    const taskId = task.taskId
     throwIfAborted(signal)
     if (args.ref !== undefined && typeof args.ref !== 'string') return this.invalid('ref')
     const span = this.windowOf(args)
@@ -183,7 +195,7 @@ export class CodeTool {
 
     if (args.resolutionId !== undefined && typeof args.resolutionId !== 'string') return this.invalid('resolutionId')
     const resolutionId = text(args.resolutionId)
-    if (resolutionId) return await this.continue(resolutionId, args, session, taskId, signal)
+    if (resolutionId) return await this.continue(resolutionId, args, session, task, signal)
 
     for (const field of ['text', 'repo', 'branch', 'query']) {
       if (args[field] !== undefined && typeof args[field] !== 'string') return this.invalid(field)
@@ -195,9 +207,9 @@ export class CodeTool {
     if (!repo && textArg) {
       this.forgetTarget(session, taskId)
       const result = await this.resolver.resolveText(textArg, signal)
-      return await this.settle(result, session, query, taskId, signal)
+      return await this.settle(result, session, query, task, signal)
     }
-    if (!repo) return await this.startWithoutRepo(session, query, branch, taskId, signal)
+    if (!repo) return await this.startWithoutRepo(session, query, branch, task, signal)
     // 重新定位仓库时丢弃本任务的上一个目标，避免无仓库的后续搜索误用旧仓库。
     this.forgetTarget(session, taskId)
     // 本地 git 只做名称加速：交给 resolver 在别名落空后再取，别名命中时不付三条 git 进程。
@@ -206,7 +218,7 @@ export class CodeTool {
       options.localGit,
       signal,
     )
-    return await this.settle(result, session, query, taskId, signal)
+    return await this.settle(result, session, query, task, signal)
   }
 
   /** 所有回包统一带同一个 taskId，失败回包也不例外。 */
@@ -222,7 +234,8 @@ export class CodeTool {
   }
 
   /** 没有仓库名时给出仓库卡片；本任务已确认过目标则直接沿用，仅换搜索词。 */
-  private async startWithoutRepo(session: Session, query: string, branch: string, taskId: string, signal?: AbortSignal): Promise<string> {
+  private async startWithoutRepo(session: Session, query: string, branch: string, task: TaskRef, signal?: AbortSignal): Promise<string> {
+    const taskId = task.taskId
     if (query) {
       const ticket = session.tickets.get(taskId)
         // 新任务编号还没确认过目标时，继承会话最近确认的目标（目标属于会话，编号只是标签）。
@@ -230,7 +243,7 @@ export class CodeTool {
       if (ticket) {
         const record = this.resolver.tickets.read(ticket)
         if (record) {
-          this.putTicket(session, taskId, ticket)
+          this.putTicket(session, task, ticket)
           return JSON.stringify({
             status: 'ready',
             repo: {name: repoDisplayName(record.gitUrl), gitUrl: record.gitUrl, repoId: record.repoId},
@@ -247,7 +260,7 @@ export class CodeTool {
     return JSON.stringify(card)
   }
 
-  private async continue(resolutionId: string, args: Record<string, unknown>, session: Session, taskId: string, signal?: AbortSignal): Promise<string> {
+  private async continue(resolutionId: string, args: Record<string, unknown>, session: Session, task: TaskRef, signal?: AbortSignal): Promise<string> {
     const query = text(args.query)
     const pending = session.pending.get(resolutionId)?.query ?? ''
     const result = await this.resolver.resolve({
@@ -257,11 +270,12 @@ export class CodeTool {
       ...(args.page !== undefined ? {page: args.page} : {}),
       ...(args.pageSize !== undefined ? {pageSize: args.pageSize} : {}),
     }, undefined, signal)
-    return await this.settle(result, session, query || pending, taskId, signal)
+    return await this.settle(result, session, query || pending, task, signal)
   }
 
   /** 卡片原样返回；确认完成就记下本任务的 ticket，有暂存 query 时自动检索。 */
-  private async settle(result: Record<string, unknown>, session: Session, query: string, taskId: string, signal?: AbortSignal): Promise<string> {
+  private async settle(result: Record<string, unknown>, session: Session, query: string, task: TaskRef, signal?: AbortSignal): Promise<string> {
+    const taskId = task.taskId
     if (result.status !== 'ready') {
       if (query && typeof result.resolutionId === 'string') this.putPending(session, result.resolutionId, query, taskId)
       return JSON.stringify(result)
@@ -269,7 +283,7 @@ export class CodeTool {
     const ticket = typeof result.ticket === 'string' ? result.ticket : ''
     const record = this.resolver.tickets.read(ticket)
     if (!record) return JSON.stringify({status: 'expired', message: '定位结果已失效。', next: '重新传 repo 调用 code。'})
-    this.putTicket(session, taskId, ticket)
+    this.putTicket(session, task, ticket)
     if (typeof result.resolutionId === 'string') session.pending.delete(result.resolutionId)
     const base: Record<string, unknown> = {
       status: 'ready',
@@ -591,10 +605,11 @@ export class CodeTool {
     session.pending.set(resolutionId, {query, taskId})
   }
 
-  private putTicket(session: Session, taskId: string, ticket: string): void {
-    putCapped(session.tickets, taskId, ticket, SESSION_MAP_LIMIT)
-    // 会话内最近确认的目标：不传 taskId 的后续 query 沿用它，显式 taskId 之间仍互相隔离。
-    session.active = taskId
+  private putTicket(session: Session, task: TaskRef, ticket: string): void {
+    putCapped(session.tickets, task.taskId, ticket, SESSION_MAP_LIMIT)
+    // 只有显式来源才移动会话默认指针；续页、打开、纯生成任务用的是工具临时编号，
+    // 让它们写指针会把「最近确认的目标」换成一次工具内部调用留下的编号。
+    if (task.source !== 'generated' && task.source !== 'active') session.active = task.taskId
   }
 
   private session(key = 'default'): Session {

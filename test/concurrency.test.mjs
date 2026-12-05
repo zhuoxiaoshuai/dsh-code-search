@@ -107,3 +107,48 @@ test('sessions are independent: the same query in another session still asks for
   assert.equal(original.status, 'ready')
   assert.equal(original.repo.name, 'pay-center')
 })
+
+test('two explicit tasks confirmed concurrently keep their own targets', async () => {
+  const {tool} = harness()
+  const start = name => tool.execute({repo: name, query: 'needle'}, {taskId: name})
+  const [left, right] = await Promise.all([start('pay-center'), start('order-center')])
+  const pick = async (card, taskId) => {
+    const branch = parse(await tool.execute({resolutionId: card.resolutionId, optionValue: card.ask.options[0].value}, {taskId}))
+    return parse(await tool.execute({resolutionId: branch.resolutionId, optionValue: branch.ask.options[0].value}, {taskId}))
+  }
+  const [a, b] = await Promise.all([pick(parse(left), 'task-A'), pick(parse(right), 'task-B')])
+  assert.equal(a.repo.name, 'pay-center')
+  assert.equal(b.repo.name, 'order-center')
+
+  const [qa, qb] = await Promise.all([
+    tool.execute({query: 'other'}, {taskId: 'task-A'}),
+    tool.execute({query: 'other'}, {taskId: 'task-B'}),
+  ])
+  assert.equal(parse(qa).repo.name, 'pay-center')
+  assert.equal(parse(qb).repo.name, 'order-center')
+})
+
+test('a bare query without any target never becomes the default pointer', async () => {
+  const {tool} = harness()
+  const first = parse(await tool.execute({query: 'needle'}, {sessionKey: 'fresh'}))
+  assert.equal(first.status, 'need_repo')
+  assert.equal(tool.sessions.get('fresh').active, undefined)
+
+  const second = parse(await tool.execute({query: 'needle2'}, {sessionKey: 'fresh'}))
+  assert.notEqual(second.taskId, first.taskId)
+  assert.equal(tool.sessions.get('fresh').active, undefined)
+})
+
+test('confirming a named target moves the pointer only to that explicit task', async () => {
+  const {tool} = harness()
+  const ready = await confirm(tool, 'pay-center')
+  const session = tool.sessions.get('default')
+  assert.equal(session.active, ready.taskId)
+
+  // 续页是工具临时编号，读一页后指针仍停在刚确认的任务上。
+  const page = parse(await tool.execute({query: 'needle'}, {}))
+  assert.equal(page.status, 'ready')
+  const before = session.active
+  await tool.execute({cursor: page.more.cursor}, {})
+  assert.equal(session.active, before)
+})

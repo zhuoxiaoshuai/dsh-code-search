@@ -10,7 +10,7 @@
 ## 1. 工具契约
 
 - `code` 是定位、检索、打开的唯一入口。参数分三类：定位（`text` / `repo` / `branch` / `resolutionId` / `optionValue` / `page` / `pageSize`）、检索（`query`）、读取（`ref` / `refs` / `before` / `after` / `cursor`）。新增参数前先看 `test/tool-descriptions.test.mjs` 的字符/token 预算。
-- `code` 声明 `isConcurrencySafe: () => true`。这不只是声明：**执行期间不得改父级状态**。会话状态一律按 `sessionKey` 分桶，桶内按 `taskId` 分键；禁止再引入"全会话唯一 latest"这类共享哨兵。
+- `code` 声明 `isConcurrencySafe: () => true`。这不只是声明：**执行期间不得改父级状态**。会话状态一律按 `sessionKey` 分桶，桶内按 `taskId` 分键；会话级默认目标指针 `session.active` 是唯一例外，且只有显式来源（显式 `taskId`、`ref` 归属、卡片归属、显式 `repo`/`text`）可以写它，`generated` 与 `active` 来源一律不回写，避免工具内部临时编号改写「最近确认的目标」。
 - `code_server` 按参数判定并发安全：不传 `nodeUrl` / `reset` 时只读，可与其它调用并行；改地址或清除必须先过 `ctx.approval`，没有审批方就失败关闭（回 `denied`，地址不变）。
 - `code_alias` 是本地配置写，默认不并发安全。
 - `presentCall` / `presentResult` 必须是纯函数且不抛异常：宿主会在流式阶段和会话回放时反复调用。卡片标题只读 `status.ts` 的标签表，不要在 presentation 里另建一张。
