@@ -65,6 +65,7 @@
 - 新增行为必须有测试；改状态词、改窗口默认值、改 TTL 都要同步改断言，不要只改实现。
 - `npm run pack:prune` 只报告历史 tgz，`--apply` 才删除；不要手工 `rm` 打包产物。
 - 发版：改 `version` → 写 `CHANGELOG.md` → `npm run verify` → `npm pack`。版本号与 CHANGELOG 必须对应同一次改动。
+- Node 基线只在 `package.json engines.node` 写一处：`scripts/node-target.mjs` 由它推导 esbuild target，`test/package.check.mjs` 断言两者一致。不要把版本号再写进 `build.mjs` 或 CI 脚本。
 
 ## 9. 模块职责（定位链路分层）
 

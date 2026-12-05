@@ -7,26 +7,22 @@ The search service is the sibling `node-agent/`; Zoekt stays on the server loopb
 this directory; do not maintain a second copy there. The older implementation
 is retained only as an archived backup under `G:/project/code-search/deploy/backups/`.
 
-This is a host-only DSH 0.2.x plugin (Node.js; measured baseline 22.23.2, no hard floor).
-`engines.node` only filters obviously impossible installs; the build target is derived from it
-by `scripts/node-target.mjs`. A lower runtime is not blocked — it logs `low-node-runtime` once
-and reports its own errors unwrapped. It registers host tools;
-it has no browser entry, client manifest, or connection layer. Long searches,
-including branch indexing, honor the host tool execution's cancellation signal
-and return a structured `status: "aborted"` result.
+This is a host-only DSH 0.2.x plugin. It registers host tools; it has no browser
+entry, client manifest, or connection layer. Long searches, including branch
+indexing, honor the host tool execution's cancellation signal and return a
+structured `status: "aborted"` result.
 
-Local git is only a naming shortcut: the checkout probe is skipped entirely when
-an alias already names the target, and its result is reused per working
-directory for 30 seconds instead of spawning three git processes on every call.
-A stale entry can only make the shortcut miss; the remote flow still decides.
+## Quick start
 
-Run `npm run verify` here (typecheck, tests, build, tarball check), then pack with
-`npm pack --cache G:/project/code-search/toolchain/npm-cache`.
+Run `npm run verify` here (typecheck, tests, build, perf guard, tarball check),
+then pack with `npm pack --cache G:/project/code-search/toolchain/npm-cache`.
 `npm run pack:prune` reports stale `dsh-code-search-*.tgz` files and only deletes
 them with `--apply`; `--keep N` sets how many recent packs stay.
 The resulting `dsh-code-search-<version>.tgz` stays in this maintained directory.
 Install the resulting package into the target DSH profile and set `nodeUrl`
 in that profile's patch. Do not edit installed `lib/` files.
+
+## Tools
 
 The plugin registers three tools: `code`, `code_alias`, and `code_server`.
 `code` is the only entry for locating and reading code. It accepts `text`
@@ -48,11 +44,20 @@ fall back to the project knowledge base code gateway (`dsh_hub_code_search` /
 one name maps to one repository, or one repository and branch. `code_server` shows
 or changes the node address.
 
+Local git is only a naming shortcut: the checkout probe is skipped entirely when
+an alias already names the target, and its result is reused per working
+directory for 30 seconds instead of spawning three git processes on every call.
+A stale entry can only make the shortcut miss; the remote flow still decides.
+
+## Evidence rules
+
 Search results are compact: each hit carries a short `ref`, path, line, fixed
 `commit` (a full 40- or 64-character git hash), and a clipped preview. Hits
 without a full commit, a non-blank path, or a safe positive line are skipped and
 counted in `skipped`; a batch with no usable hit is `unknown`, never fixed
 evidence.
+
+## Pagination and refs
 
 A search returns at most 20 hits. When the node window holds more, the reply
 carries `more: {cursor, remaining}` and the next page is read with
@@ -77,9 +82,12 @@ Every code result carries the same `taskId`; pass it back on follow-up calls so
 the whole investigation stays under one task. An invalid `taskId` is rejected
 with `status: "invalid"` before any node call. Confirmed targets are keyed per
 `taskId`, and a call without a `taskId` reuses the session's most recent target,
-so two parallel tasks cannot overwrite each other. When a different `taskId` is
-passed, opening a `ref` from another task adds `sourceTaskId`, so reused evidence
-is never mistaken for this task's own result.
+which only an explicit source (an explicit `taskId`, a `ref`, a confirmation
+card, or an explicit `repo`/`text`) can move; tool-internal ids never rewrite it.
+When a different `taskId` is passed, opening a `ref` from another task adds
+`sourceTaskId`, so reused evidence is never mistaken for this task's own result.
+
+## Status words
 
 Status vocabulary is fixed and shared by the tools and the result cards:
 `ready`, `ok`, `indexing`, `need_repo`, `need_branch`, `unknown`, `invalid`,
@@ -89,6 +97,8 @@ Status vocabulary is fixed and shared by the tools and the result cards:
 answers but fails (`SERVICE_FAULT`, `HTTP_ERROR`) is `status: "error"` with a
 `requestId` and no gateway detour, so one server-side 500 does not reroute the
 whole search path.
+
+## Configuration and local state
 
 `code_server` reports the address plus `source` (`saved` / `config` / `none`),
 the TLS mode (`verify` / `insecure`) and, with `stats: true`, process counters
@@ -102,6 +112,7 @@ verify certificates. Local state (`node.json`, `aliases.json`) is written
 atomically (temp file + fsync + rename), so a crash cannot leave half a JSON
 document behind.
 
+## Node contract
 
 The node exposes `POST /repos` (`keyword` optional, returns `repoId`, `gitUrl`,
 and `name`, never branches) and `POST /branches` (`repoId`, `gitUrl`, optional
@@ -113,8 +124,26 @@ gets the full repository list or manual branch input instead.
 `preview` per match; `/open` returns at most 300 lines at the recorded commit.
 Git username and token stay in the server environment.
 
+## Verification
+
 `npm run verify` is the single release gate: typecheck, full test suite,
 esbuild bundle, `perf/guard.mjs` (median of five runs, budget = 3× the recorded
 baseline) and the tarball check. The guard covers local ranking, the local-git
 cache hit path and a three-call in-memory flow, so a reintroduced synchronous
 cost on the hot path fails the build.
+
+## Version baseline
+
+`engines.node` (`>=18`) only filters obviously impossible installs;
+`scripts/node-target.mjs` derives the esbuild target from it, so the declared
+range and the emitted syntax cannot drift apart. The measured baseline is
+Node 22.23.2, where typecheck, the full suite, the build, the perf guard and the
+tarball check all pass. A lower runtime is not blocked: it logs one
+`low-node-runtime` warning at startup and reports its own errors unwrapped, so a
+missing API shows up as the original stack rather than a plugin-level message.
+
+## Decisions
+
+Architecture decisions are recorded under `docs/adr/`:
+TLS defaults (`0001`), plugin-side page tokens (`0002`), and async indexing
+(`0003`). Each entry carries context, alternatives and a rollback path.
