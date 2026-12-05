@@ -55,3 +55,14 @@ export class TtlMap<V> {
     }
   }
 }
+
+/** 无 TTL 的容量控制：写入即成为最近使用，满则淘汰最久未用的一条。 */
+export function putCapped(map: Map<string, string>, key: string, value: string, limit: number): void {
+  map.delete(key)
+  while (map.size >= limit) {
+    const oldest = map.keys().next().value
+    if (oldest === undefined) break
+    map.delete(oldest)
+  }
+  map.set(key, value)
+}
