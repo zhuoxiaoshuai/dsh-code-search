@@ -2,6 +2,78 @@
 
 本文件从 0.5.68 起记录；0.5.0–0.5.31 没有可追溯的代码历史，对应构建产物已在 0.7.1 清理。
 
+## 0.7.4 — 2026-12-06
+
+结构收敛与上下文预算；节点契约、`code` 参数集与 13 个状态词均未改。
+
+### 修复
+- **错误回包单源**：新增 `error-payload.ts`，`code`、`code_server`、`code_alias` 共用 `statusOf()` 推导状态；`code_server`/`code_alias` 失败不再写两条 WARN，`reason`/`retryable` 只在 `aborted` 出现，`nodeUrl` 只在 `unavailable` 出现。
+- **索引失败记忆**：后台 `/sync` 失败后 60 秒内，同一仓库/分支的检索直接回 `status: "error"`（带 reason 与 requestId），不再每 60 秒重开一条 90 秒请求；后台失败补一条 WARN，成功或记忆过期后恢复自动索引。
+- **同步索引预算**：首次 `/search` 20 秒 + `/sync` 25 秒 + 重试 `/search` 15 秒 = 60 秒 < 65 秒执行预算，原先漏算首搜的 40+25 配置不再可能被宿主截成 `aborted`。
+- **分支名一份实现**：新增 `branch-name.ts`，别名写入的 `origin/master` 与 `refs/heads/master` 统一归一为 `refs/heads/master`；`page`/`pageSize` 非法值改回 `status: "invalid"`，不再落到 `optionValue` 报错。
+- **分支阶段单一写入**：`setBranchStage` 统一 resolution 与卡片，`branchHint`/`branchTotal` 不再因路径不同丢失；一次确认只拉一次 `/branches`，候选池优先复用已拉取的建议窗口；过期续页不再编造新 taskId。
+
+### 上下文预算
+- `/open` 单行 400 字符、单次内容 12,000 字符、3 ref 批量 24,000 字符；回包增加 `contentChars` 与 `contentTruncated`。
+- 仓库卡片描述 80 字符、标题 48 字符；`repoAsk`/`branchAsk` 的 `next` 压到约 100/80 字，保留 `optionValue`、`resolutionId` 与翻页提示。
+- 新增 `test/result-budget.test.mjs` 锁住检索窗口、仓库卡、单次 open 与批量上限。
+
+### 工程
+- `server-api.ts` 拆为 `cards.ts` / `args.ts` / `phrases.ts`，保留兼容 re-export；`defaultAliases` 归入 `alias.ts`。
+- `resolve.ts` 拆为 `rank.ts` / `resolution-store.ts`（re-export 保持测试 import 不变）；`pickRepo` 归位 `repo-stage.ts`。
+- 删除测试专用导出 `limitMatches`、`transportDown`、`serviceFault`、`SearchNode.setTlsVerify`；分页/标题常量统一到 `limits.ts`，`INDEX_RETRY_MS` 由连接文案派生。
+- 测试 227 → 235。
+
+### 验证
+- `npm run verify`：typecheck / **235 测试** / build / perf guard / pack check 全绿。
+
+## 0.7.3 — 2026-12-06
+
+按架构评审的 2 个 P2 与 4 个 P3 修复；节点契约、`code` 参数集与 13 个状态词均未改（`BUDGET_EXHAUSTED` 只作为内部原因，对外仍是 `error`）。
+
+### 修复
+- **执行级预算**：单次节点请求 65 秒，但一次 `code` 会串行发两次 `/repos`（keyword + 全量兜底），最坏 130 秒超过宿主 75 秒，宿主先中止后只能看到 `aborted`。现在整次调用共享 65 秒 `ExecutionBudget`（宿主预算减 10 秒收尾），每个请求取 `min(自身预算, 剩余预算)`，余额不足 1 秒时不再发请求而是回 `status: "error"` + 可重试的 `next`。预算经 `AsyncLocalStorage` 传递，无预算上下文时行为等同 0.7.2；后台 `/sync` 显式绕过预算（它不被 await）。
+- **分支信任边界**：0.7.2 对 `branch` 参数一律 `confirmRequired = false`，模型自行推断的分支名只要唯一命中就直接签 ticket，与 README/注释「推断的分支也要确认」不一致。现在只有卡片上看得见的候选可以直达（`optionValue` 选中，或 `branch` 与候选同名/短名）；卡外分支、以及跟仓库选择一起传的 `branch`，都要再出一次确认卡。唯一例外是卡片没有任何候选（老节点缺 `/branches`、仓库无分支），仍按用户输入交给节点校验。
+- **别名坏条目不再整表失效**：`readBook` 逐条跳过非法与重名条目并计数；列表与查询照常可用并回 `skipped`，写操作（保存/替换/删除）在 `skipped > 0` 时拒绝落盘，避免顺手覆盖没读懂的行。
+
+### 变更
+- 日志分层：`SearchNode.call` 不再重复 `report`，失败只留一条 `request-finished` INFO 遥测（含 `failed`、`reason`、`durationMs`）；外露失败由 `CodeTool` 的 `onFailure` 统一上报一条带 causes 的 WARN。老节点缺 `keyword` 的正常兼容回退不再产生 WARN。
+- 待确认卡片的 TTL/容量常量迁入 `limits.ts`，`ResolutionStore` 改用 `TtlMap`（`put` 指定到期时间、`replace` 不续期、`get({touch:false})` 不前移）；行为与 0.7.2 等价，新增断言钉住「更新候选不延长租期」。
+
+### 工程
+- `ttl-map.ts` 增加 `put(key, value, expiresAt)`、`replace`、`get(key, {touch})`；四个 store 共用同一实现，`CatalogCache` 作为 pending 合并的唯一例外写进 AGENTS。
+- 新增 `docs/adr/0004-execution-budget.md`、`0005-branch-trust-boundary.md`（含备选与回滚）。
+- 新增 `test/budget.test.mjs`（5 例）与 TTL/别名/分支边界用例，测试数 208 → 227。
+- `test/contracts.test.mjs` 新增「一次调用的预算覆盖全部请求」断言（`EXECUTION_BUDGET_MS + 保留量 = toolTimeoutMs`、单请求预算仍拿满 65 秒）。
+
+### 验证
+- `npm run verify`：typecheck / **227 测试** / build / perf guard / pack check 全绿。
+
+## 0.7.2 — 2026-12-05
+
+按「功能与性能性价比」排序的一批修复；节点契约、宿主契约、`code` 参数集与 13 个状态词均未改。
+
+### 修复
+- 预算倒挂：`code` 的宿主预算原先是 `searchTimeoutMs`（65 s），而同步模式的 `/sync` 要 90 s，内层比外层长 25 s，宿主先中止后长索引只会被报成 `aborted`，`indexing` 兜底实际不可达。预算改为分层：`toolTimeoutMs` 75 s（工具）、`searchTimeoutMs` 65 s（单次 `/search` `/open`）、`blockingSyncTimeoutMs` 40 s + `blockingRetryTimeoutMs` 25 s（同步模式）、`syncTimeoutMs` 90 s（后台同步，不被 await）；`test/contracts.test.mjs` 新增「内层必须短于外层」断言。
+- Node 基线：`engines.node` 由 `>=18` 改为 `>=18.17`。原声明与实现不符——每个节点请求都用 `AbortSignal.any`（18.17 才引入），18.0–18.16 装得上但必 TypeError。AGENTS 里残留的 `node >= 24` / `0.7.0` 一并对齐，README 补上原因。
+- `code_server stats` 的假计数器：`Metrics.cache()` 全仓无调用方，`stats.cache` 却恒为 `{hit:0,miss:0}`，真值在 `catalog.stats()`。删除该字段，缓存命中率只保留一处来源。
+- 文档与行为对齐：`/open` 的「三重校验」措辞收窄为「内容与 commit 必校验，节点回显行号窗口时再校验窗口」，并新增一条测试钉住「节点完全不回显行号时按请求窗口接受」这一兼容取舍。
+
+### 性能
+- 本地 git 探测改为直读 `.git`（`readGitMetadata`）：读 HEAD、`[remote "origin"]` 的 url、`refs/heads` 与 `packed-refs`，worktree 走 `commondir`；布局不认识（无 `.git`、无 origin、HEAD 读不出）一律回退原来的三条 `git` 进程并返回 `undefined`，绝不自己拼地址。真实仓库 `G:\ai\codex` 实测中位数 **5.5 ms**（三条并行 git 进程 366.7 ms），URL、当前分支、分支集合与 git 输出逐项一致。
+- `LocalGitCache` TTL 30 s → 300 s：命中只是名称加速，旧值最坏让加速失效、失配仍回远程确认，因此更长 TTL 不改变目标正确性，只把「每 30 秒一次探测」降到「每 5 分钟一次」。
+
+### 工程
+- 状态词单源：`status.ts` 导出 `STATUSES` 常量，`Status` 类型、`STATUS_LABELS` 与 `Metrics` 的白名单都从它派生；此前 `metrics.ts` 手抄了第二份列表，新增状态会被静默记成 `unknown`。
+- 删除 `server-api.ts` 里未使用的 `RESOLUTION_ID_PATTERN` 副本，并把文件头说明改成现状（节点读取早已迁到 `protocol.ts` / `catalog.ts`）。
+- 契约测试补齐：状态词 13 个与 `STATUSES` 一致、本地 git 缓存 TTL 5 分钟、预算分层不倒挂。
+- 新增 `test/local-git-dotgit.test.mjs`：普通仓库、detached HEAD、worktree（`gitdir:` + `commondir`）、packed-refs、无 `.git` 回退、无 origin 回退，共 6 例。
+
+### 验证
+- `npm run verify`：typecheck / **208 测试** / build / perf guard / pack check 全绿。
+- perf guard 实测（发版门禁那一次运行）：`rankRepos` 2.49 ms（预算 12）、`rankBranches` 4.38（20）、冷启动 1.85（25）、热查询 1.34（10）、本地 git 缓存命中 0（3）。
+- 直读 `.git` 与三进程的对比记录在 `docs/perf-baseline.md` §2。
+
 ## 0.7.1 — 2026-12-05
 
 修复上一轮架构评审剩余项；节点契约、宿主契约、`code` 参数语义不变。
