@@ -25,6 +25,17 @@ Node ≥19 默认 `keepAlive: true`，整条交互复用 1 条 TCP 连接，无�
 
 单条 git 进程启动 156–180 ms；直接读 `.git`（HEAD/config/refs）1.3–2.5 ms。
 
+### 0.7.2 直读 `.git`（`readGitMetadata`）
+
+同一台机器、真实仓库 `G:\ai\codex`（origin + 1 个本地分支），直读与三条 git 进程对比：
+
+| 项目 | 中位数 | 与 git 输出一致 |
+|---|---|---|
+| 直读 `.git`（HEAD / `[remote "origin"]` url / refs/heads + packed-refs） | 5.5 ms | 是（URL、当前分支、分支集合逐项比对） |
+| 三条 `git -C` 进程（并行） | 366.7 ms | — |
+
+缓存 TTL 同时由 30 s 提到 300 s：命中的旧值只会让加速失效、失配仍回远程流程，所以更长 TTL 不改变目标正确性，只把「每 30 秒一次探测」降到「每 5 分钟一次」。
+
 ## 3. CPU 与内存热点（微基准，单次调用）
 
 | 项目 | 耗时 |

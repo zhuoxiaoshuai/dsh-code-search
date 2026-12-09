@@ -1,15 +1,19 @@
 /**
  * 状态与原因的唯一来源。
  *
- * 所有工具回包的 `status` 都从这里取，`presentation` 的标题也读同一张表，
- * 避免新增状态时「代码里有、卡片上没有」。
+ * 所有工具回包的 `status` 都从这里取，`presentation` 的标题与 `metrics` 的计数
+ * 也读同一张表，避免新增状态时「代码里有、卡片上没有」或「计数里被记成 unknown」。
  */
 
-export type Status =
-  | 'ready' | 'ok' | 'indexing'
-  | 'need_repo' | 'need_branch'
-  | 'unknown' | 'invalid' | 'expired' | 'not_found' | 'denied'
-  | 'unavailable' | 'error' | 'aborted'
+/** 对外状态词表：新增状态必须同时补标签、补计数口径、改 contracts 断言。 */
+export const STATUSES = [
+  'ready', 'ok', 'indexing',
+  'need_repo', 'need_branch',
+  'unknown', 'invalid', 'expired', 'not_found', 'denied',
+  'unavailable', 'error', 'aborted',
+] as const
+
+export type Status = typeof STATUSES[number]
 
 export const STATUS_LABELS: Record<Status, string> = {
   ready: '已定位仓库',

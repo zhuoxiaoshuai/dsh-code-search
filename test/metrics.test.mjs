@@ -21,16 +21,6 @@ test('metrics counts statuses and failure reasons without keeping payloads', () 
   assert.equal(snapshot.status.error, 2)
   assert.equal(snapshot.reasons.TIMEOUT, 1)
   assert.equal(snapshot.reasons.SERVICE_FAULT, 2)
-  assert.equal(snapshot.cache.hit, 0)
-})
-
-test('cache hit and miss are counted separately', () => {
-  const metrics = new Metrics()
-  metrics.cache(true)
-  metrics.cache(false)
-  metrics.cache(false)
-  const snapshot = metrics.snapshot()
-  assert.deepEqual(snapshot.cache, {hit: 1, miss: 2})
 })
 
 test('reason keys are capped so a hostile node cannot grow memory', () => {

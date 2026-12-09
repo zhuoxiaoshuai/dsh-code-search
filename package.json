@@ -14,8 +14,7 @@
     "README.md"
   ],
   "engines": {
-    "node": ">=18",
-    "dsh": ">=0.2.2-rc.2 <0.3.0"
+    "node": ">=18.17"
   },
   "dsh": {
     "manifestVersion": 1,
@@ -28,7 +27,7 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.2.0-alpha.1",
-    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.2 <0.3.0"
+    "@deepseek-ai/dsh-tools": "*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.2.0-alpha.1",
