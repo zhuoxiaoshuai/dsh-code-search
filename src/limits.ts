@@ -18,6 +18,9 @@ export const PAGE_TTL_MS = 10 * 60 * 1000
 export const PAGE_LIMIT = 50
 export const PAGE_SIZE = 20
 
+/** 索引未就绪时让模型等待的间隔；文案与 `retryAfterMs` 都从这里派生。 */
+export const INDEX_RETRY_MS = 60_000
+
 /** 卡片暂存与 ticket 映射共用；太小会丢并行任务，太大没有意义。 */
 export const SESSION_ENTRY_LIMIT = 64
 /** 进程内最多保留多少个会话上下文。 */

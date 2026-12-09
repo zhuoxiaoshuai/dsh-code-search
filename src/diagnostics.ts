@@ -1,5 +1,6 @@
 /** Public diagnostics default to catalog text; a node may supply its own sanitized message/suggestion. */
 import { isTransportReason } from './status.ts'
+import { INDEX_RETRY_MS } from './limits.ts'
 export type Diagnostic = {error:string;reason:string;stage:string;message:string;suggestion:string;requestId:string;retryable:boolean;httpStatus?:number;detail?:{field:string;expected:string;received:string}}
 const messages:Record<string,[string,string]> = {
   DNS_FAILED:['无法解析节点主机名','告知用户检查节点地址和 DNS；只有用户给出新地址时才用 code_server；不要用同一参数重试。'],
@@ -7,6 +8,7 @@ const messages:Record<string,[string,string]> = {
   NETWORK_UNREACHABLE:['本机到节点没有可用路由','告知用户检查 VPN 或网络；不要自行改地址，只有用户给出新地址时才用 code_server。'],
   CONNECTION_RESET:['连接被重置，节点或中间设备中断了请求','告知用户连接被重置；不要立刻重试，先确认节点服务。'],
   TIMEOUT:['请求在限定时间内没有完成，节点可能繁忙或网络较慢','告知用户节点超时；不要立刻用同一参数重试，先确认网络或节点状态。'],
+  BUDGET_EXHAUSTED:['本次调用预算已用完，节点仍未返回','稍后用同一参数重试，或缩小范围（只传 repo、确认后只检索一次）；不要连续重试。'],
   ABORTED:['本次代码搜索已取消','停止本次搜索，不要自动重试；用户要求继续时再重新调用 code。'],
   TLS_FAILED:['TLS 握手或证书校验失败','告知用户证书或地址不匹配；不要重试。'],
   NOT_CONFIGURED:['还没有配置节点地址','让用户提供节点地址后再用 code_server 设置；不要猜地址。'],
@@ -20,7 +22,7 @@ const messages:Record<string,[string,string]> = {
   BRANCH_UNAVAILABLE:['分支不存在、已删除或超过节点上限','让用户重新选择或输入更精确的分支名；不要自己猜分支。'],
   INVALID_QUERY:['搜索表达式不被支持','改写 query：去掉 branch: 条件，检查正则和符号过滤；不要原样重试。'],
   INVALID_REQUEST:['节点不接受这组参数','检查 repo、branch、query、行号的格式后重新定位；不要原样重试。'],
-  INDEX_PENDING:['分支还没有完成索引','稍等 60 秒后用同一参数重试一次；仍失败就告知用户索引还在构建并提供 requestId。'],
+  INDEX_PENDING:['分支还没有完成索引',`稍等 ${INDEX_RETRY_MS / 1000} 秒后用同一参数重试一次；仍失败就告知用户索引还在构建并提供 requestId。`],
   SNAPSHOT_UNAVAILABLE:['搜索时的源码快照已不可用','重新传 repo 和 query 检索，用新的 ref 打开；不要用旧 ref 反复打开。'],
   OUTPUT_LIMIT:['文件或响应超过节点的限制','换一个文件、缩小搜索范围或减少读取行数；不要原样重试。'],
   LOCAL_CONFIG:['本机的配置或别名文件读不出来或写不进去','重试一次；仍失败就告知用户检查本机 code-search 目录权限。'],
@@ -86,7 +88,7 @@ function catalogKey(value:string):string {
 }
 export function diagnostic(error:string,reason:string,stage:string,id?:string,httpStatus?:number):Diagnostic {
   const pair=messages[catalogKey(reason)]||messages[catalogKey(error)]||messages.UNKNOWN
-  return {error:code(error,'INTERNAL_ERROR'),reason:code(reason),stage:stages.has(stage)?stage:'dsh',message:pair[0],suggestion:pair[1],requestId:requestId(id),retryable:['DNS_FAILED','CONNECTION_REFUSED','TIMEOUT','INDEX_PENDING'].includes(reason),...(httpStatus?{httpStatus}: {})}
+  return {error:code(error,'INTERNAL_ERROR'),reason:code(reason),stage:stages.has(stage)?stage:'dsh',message:pair[0],suggestion:pair[1],requestId:requestId(id),retryable:['DNS_FAILED','CONNECTION_REFUSED','TIMEOUT','INDEX_PENDING','BUDGET_EXHAUSTED'].includes(reason),...(httpStatus?{httpStatus}: {})}
 }
 export class DiagnosticError extends Error {
   readonly diagnostic:Diagnostic

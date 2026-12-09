@@ -34,7 +34,8 @@ export const STATUS_LABELS: Record<Status, string> = {
 /**
  * 只有传输层失败或节点进程不可达才算「节点不可用」。
  * 节点有响应但报错（SERVICE_FAULT / HTTP_ERROR）不在其中，否则会把
- * 一次服务端 500 升级成整条搜索链路绕道。
+ * 一次服务端 500 升级成整条搜索链路绕道。BUDGET_EXHAUSTED 同理：
+ * 它是插件自己的时限，留在 `error`，也不允许导向备用网关。
  */
 export const TRANSPORT_REASONS = new Set([
   'DNS_FAILED', 'CONNECTION_REFUSED', 'NETWORK_UNREACHABLE', 'CONNECTION_RESET', 'TIMEOUT',

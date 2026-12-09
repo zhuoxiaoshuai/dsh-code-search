@@ -3,9 +3,23 @@ import https from 'node:https'
 import { canonicalizeNodeUrl, nodeRequestUrl } from './gateway-url.ts'
 import { DiagnosticError, diagnostic, describe, fromWire, requestId, report, throwIfAborted } from './diagnostics.ts'
 
+/** 单次节点请求（`/search`、`/open`）的预算。 */
 export const searchTimeoutMs = 65_000
-/** 同步索引是有界操作：超时就交给 indexing 状态，不能让一次工具调用挂半小时。 */
+/** 后台 `/sync`：不被 await，不占调用预算，所以可以比工具预算长。 */
 export const syncTimeoutMs = 90_000
+/** 同步模式（`asyncIndexing: false`）的首次 `/search`：为后续 /sync + 重试预留预算。 */
+export const blockingSearchTimeoutMs = 20_000
+/** 同步模式（`asyncIndexing: false`）的 `/sync`：必须和外层工具预算一起算总账。 */
+export const blockingSyncTimeoutMs = 25_000
+/** 同步模式同步完成后的那一次重试 `/search`；20+25+15 < 65 秒执行预算。 */
+export const blockingRetryTimeoutMs = 15_000
+/**
+ * 宿主协作式预算，必须严格大于这次调用可能发起的全部节点请求：
+ * 内层先超时才能返回带 reason 的 TIMEOUT / indexing，而不是被宿主截断成 aborted。
+ * 一次 `execute` 内所有请求共享 `budget.ts` 的 EXECUTION_BUDGET_MS（= 本值 - 10 秒），
+ * 而不是各自独享 `searchTimeoutMs`。
+ */
+export const toolTimeoutMs = searchTimeoutMs + 10_000
 
 function timedOut(): Error {
   return Object.assign(new Error('timeout'), {name: 'TimeoutError'})

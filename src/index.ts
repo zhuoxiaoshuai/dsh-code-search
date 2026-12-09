@@ -1,7 +1,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import z from '@deepseek-ai/schemastery'
-import { SearchNode, searchTimeoutMs } from './core.ts'
+import { SearchNode, searchTimeoutMs, syncTimeoutMs, toolTimeoutMs } from './core.ts'
+import { ExecutionBudget, withBudget, budgetedTimeout } from './budget.ts'
 import { clearNodeAddress, loadNodeAddress, saveNodeAddress } from './node-address.ts'
 import { dispatchAlias } from './alias.ts'
 import { LocalGitCache } from './local-git.ts'
@@ -114,16 +115,24 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
   }
   // 生产装配才给 /repos、/branches 挂短缓存：同一对话里重复定位不再重打节点。
   const catalog = new CatalogCache()
-  const resolver = new Resolver((path, input, signal) => node.call(path, input, undefined, undefined, signal), undefined, catalog)
+  const resolver = new Resolver(
+    (path, input, signal) => node.call(path, input, budgetedTimeout(searchTimeoutMs), undefined, signal),
+    undefined,
+    catalog,
+  )
   // 一个插件实例一份缓存：同一会话目录的分支信息在 TTL 内复用，避免每次 code 调用重付 git 进程。
   const localGitCache = new LocalGitCache()
   const metrics = new Metrics()
   const codeTool = new CodeTool(
     resolver,
-    (path, input, timeoutMs, signal) => node.call(path, input, timeoutMs, undefined, signal),
+    (path, input, timeoutMs, signal) => node.call(path, input, budgetedTimeout(timeoutMs ?? searchTimeoutMs), undefined, signal),
     () => node.endpoint(),
     metrics,
-    {asyncIndexing: config.asyncIndexing !== false},
+    {
+      asyncIndexing: config.asyncIndexing !== false,
+      // 后台同步不被 await，不能用执行预算截断它自己的 90 秒。
+      backgroundCall: (path, input, timeoutMs, signal) => node.call(path, input, timeoutMs ?? syncTimeoutMs, undefined, signal),
+    },
   )
   const safeError = (e: unknown, operation = 'request') => {
     const d = report(log, e, operation)
@@ -143,8 +152,8 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
     name: 'code',
     description: CODE_DESCRIPTION,
     parameters: CODE_PARAMETERS,
-    // 协作式预算：宿主可按需中止，超时不计入失败预算。
-    timeoutMs: searchTimeoutMs,
+    // 协作式预算：宿主可按需中止，超时不计入失败预算；比内层节点预算多 10 秒收尾。
+    timeoutMs: toolTimeoutMs,
     output: {schema: {type: 'string'}, render: (_a: unknown, v: string) => [{type: 'text', text: v}], presentationMeta: codeMeta},
     presentCall: codeCallView,
     presentResult: codeResultView,
@@ -162,12 +171,13 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
       }
       try {
         const cwd = cwdOf(execution)
-        return await codeTool.execute(args, {
+        // 一次调用内可能串行发起多次节点请求（keyword + 全量兜底），预算必须按调用共享。
+        return await withBudget(new ExecutionBudget(), () => codeTool.execute(args, {
           sessionKey: sessionKeyOf(execution) || 'default',
           signal: execution.signal,
           ...(taskId ? {taskId} : {}),
           ...(cwd ? {localGit: (signal?: AbortSignal) => localGitCache.read(cwd, signal)} : {}),
-        })
+        }))
       } catch (e) {
         // codeTool 内部已计数；这里只兜住它之外抛出的异常（例如取消信号透传）。
         const payload = safeError(e, 'code')

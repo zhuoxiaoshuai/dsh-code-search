@@ -69,12 +69,15 @@ export class CodeTool {
     callNode: NodeCall,
     nodeUrl: () => string,
     metrics?: Metrics,
-    options: {asyncIndexing?: boolean} = {},
+    options: {asyncIndexing?: boolean; backgroundCall?: NodeCall} = {},
   ) {
     this.resolver = resolver
     this.nodeUrl = nodeUrl
     this.metrics = metrics
-    this.search = new SearchFlow(callNode, this.results, this.pages, {asyncIndexing: options.asyncIndexing})
+    this.search = new SearchFlow(callNode, this.results, this.pages, {
+      asyncIndexing: options.asyncIndexing,
+      backgroundCall: options.backgroundCall,
+    })
     this.opening = new OpenFlow(callNode, this.results)
   }
 

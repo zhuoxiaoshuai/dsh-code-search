@@ -4,13 +4,17 @@
  */
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {STATUS_LABELS, TRANSPORT_REASONS, allowsGatewayFallback} from '../src/status.ts'
+import {STATUSES as STATUS_SOURCE, STATUS_LABELS, TRANSPORT_REASONS, allowsGatewayFallback} from '../src/status.ts'
 import {
   CODE_PARAMETERS, MAX_OPEN_REFS, OPEN_BEFORE, OPEN_LINES, OPEN_MAX_LINES, SEARCH_LIMIT,
 } from '../src/code-tool.ts'
 import {CATALOG_LIMIT, CATALOG_TTL_MS} from '../src/catalog-cache.ts'
-import {searchTimeoutMs, syncTimeoutMs} from '../src/core.ts'
+import {
+  blockingRetryTimeoutMs, blockingSearchTimeoutMs, blockingSyncTimeoutMs, searchTimeoutMs, syncTimeoutMs, toolTimeoutMs,
+} from '../src/core.ts'
+import {LOCAL_GIT_CACHE_TTL_MS} from '../src/local-git.ts'
 import {readBranchPage, readRepoCandidates, readRepoEntries, readRepoList} from '../src/protocol.ts'
+import {EXECUTION_BUDGET_MS, MIN_REQUEST_MS, TOOL_BUDGET_RESERVE_MS} from '../src/budget.ts'
 
 const STATUSES = [
   'ready', 'ok', 'indexing', 'need_repo', 'need_branch', 'unknown', 'invalid', 'expired',
@@ -18,6 +22,9 @@ const STATUSES = [
 ]
 
 test('status vocabulary stays at the 13 documented values', () => {
+  // STATUSES 是唯一来源：计数、卡片、契约都从它派生；这里同时钉住值本身。
+  assert.deepEqual([...STATUS_SOURCE].sort(), [...STATUSES].sort())
+  assert.equal(STATUS_SOURCE.length, 13)
   assert.deepEqual(Object.keys(STATUS_LABELS).sort(), [...STATUSES].sort())
   for (const status of STATUSES) assert.equal(typeof STATUS_LABELS[status], 'string')
 })
@@ -42,9 +49,30 @@ test('node budgets stay bounded', () => {
   assert.equal(syncTimeoutMs, 90_000)
 })
 
+test('the host budget stays longer than every awaited inner request', () => {
+  // 内层先超时，调用方才能拿到 TIMEOUT / indexing；倒挂的话只会看到宿主给的 aborted。
+  assert.equal(toolTimeoutMs, 75_000)
+  assert.ok(toolTimeoutMs - searchTimeoutMs >= 10_000, '检索请求之后要留收尾余量')
+  assert.ok(blockingSyncTimeoutMs < searchTimeoutMs, '同步模式的 /sync 必须短于单次请求预算')
+  assert.ok(blockingSyncTimeoutMs + blockingRetryTimeoutMs < toolTimeoutMs, '同步 + 重试之和必须短于工具预算')
+  assert.equal(blockingSearchTimeoutMs + blockingSyncTimeoutMs + blockingRetryTimeoutMs, 60_000)
+})
+
+test('one execution budget covers every request of one call', () => {
+  // 一次 code 调用可能串行两次 /repos（keyword + 全量），各自 65 秒会超过宿主预算。
+  assert.equal(EXECUTION_BUDGET_MS + TOOL_BUDGET_RESERVE_MS, toolTimeoutMs)
+  assert.ok(EXECUTION_BUDGET_MS >= searchTimeoutMs, '单次检索仍然拿满 65 秒')
+  assert.ok(EXECUTION_BUDGET_MS >= blockingSearchTimeoutMs + blockingSyncTimeoutMs + blockingRetryTimeoutMs, '同步模式三段（首搜 + /sync + 重试）仍装得下')
+  assert.ok(MIN_REQUEST_MS > 0 && MIN_REQUEST_MS < EXECUTION_BUDGET_MS)
+})
+
 test('catalog cache keeps a short TTL and a fixed cap', () => {
   assert.equal(CATALOG_TTL_MS, 60_000)
   assert.equal(CATALOG_LIMIT, 64)
+})
+
+test('local git cache keeps the five-minute production TTL', () => {
+  assert.equal(LOCAL_GIT_CACHE_TTL_MS, 300_000)
 })
 
 test('gateway fallback is limited to unconfigured nodes and transport failures', () => {

@@ -19,6 +19,8 @@ export type NodeCall = (path: string, input: Record<string, unknown>, signal?: A
 const UNRECOVERABLE = new Set([
   'TIMEOUT', 'CONNECTION_REFUSED', 'CONNECTION_RESET', 'NETWORK_UNREACHABLE', 'DNS_FAILED', 'ABORTED',
   'TLS_UNTRUSTED', 'TLS_EXPIRED', 'TLS_HOSTNAME', 'TLS_FAILED', 'TLS_CA_UNAVAILABLE',
+  // 预算用完时再换一个接口只是多花时间，不能折叠成「接口没数据」。
+  'BUDGET_EXHAUSTED',
 ])
 
 function isRecoverable(error: unknown): boolean {
