@@ -15,6 +15,7 @@ import { Metrics } from './metrics.ts'
 import { optionalTaskId } from './task-id.ts'
 import { canonicalizeNodeUrl } from './gateway-url.ts'
 import { codeCallView, codeMeta, codeResultView } from './presentation.ts'
+import { effectWorksetDeclaration } from './workset.ts'
 
 declare const __PLUGIN_VERSION__: string
 const PLUGIN_VERSION = typeof __PLUGIN_VERSION__ === 'string' && __PLUGIN_VERSION__ ? __PLUGIN_VERSION__ : 'dev'
@@ -276,4 +277,55 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
       }
     },
   }))
+  effectWorksetDeclaration(ctx, {
+    plugin: 'dsh-code-search',
+    group: '代码与执行',
+    label: '代码检索',
+    category: '代码检索',
+    order: 40,
+    tools: ['code'],
+    fields: [
+      {
+        key: 'repo',
+        label: '默认仓库',
+        type: 'text',
+        description: '可填仓库名或 code_alias 里记住的别名。',
+        maxLength: 200,
+        arg: 'repo',
+        tools: ['code'],
+        order: 1,
+      },
+      {
+        key: 'branch',
+        label: '默认分支',
+        type: 'text',
+        description: '只填分支名；留空由插件按仓库解析。',
+        maxLength: 200,
+        arg: 'branch',
+        tools: ['code'],
+        order: 2,
+      },
+      {
+        key: 'query',
+        label: '默认检索式',
+        type: 'text',
+        description: '支持 sym:/file:/正则；留空用自然语言。',
+        maxLength: 500,
+        arg: 'query',
+        tools: ['code'],
+        order: 3,
+      },
+      {
+        key: 'pageSize',
+        label: '候选数量',
+        type: 'number',
+        description: '仓库候选默认 10，分支候选默认 5。',
+        min: 1,
+        max: 50,
+        arg: 'pageSize',
+        tools: ['code'],
+        order: 4,
+      },
+    ],
+  }, 'code-search: workset entry')
 }
