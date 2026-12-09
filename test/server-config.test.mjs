@@ -109,6 +109,17 @@ test('reset without a saved address is a no-op and does not ask for approval', a
   })
 })
 
+test('code_server reports an invalid address exactly once', async () => {
+  await withHome(async () => {
+    const {tools, logs} = harness({})
+    const result = JSON.parse(await tools.get('code_server').execute({nodeUrl: 'ftp://node.example'}, {}))
+    assert.equal(result.status, 'error')
+    assert.equal(result.retryable, undefined)
+    const failures = logs.map(line => JSON.parse(line)).filter(event => event.operation === 'code_server')
+    assert.equal(failures.length, 1, '同一次失败只能写一条事件')
+  })
+})
+
 test('a rejected reset keeps the previous address and file', async () => {
   await withHome(async dir => {
     mkdirSync(join(dir, 'code-search'), {recursive: true})
@@ -125,9 +136,6 @@ test('a rejected reset keeps the previous address and file', async () => {
 test('SearchNode exposes the TLS mode it will use for the next request', () => {
   assert.equal(new SearchNode('https://node.example:7443').tlsMode(), 'insecure')
   assert.equal(new SearchNode('https://node.example:7443', true).tlsMode(), 'verify')
-  const node = new SearchNode('https://node.example:7443')
-  node.setTlsVerify(true)
-  assert.equal(node.tlsMode(), 'verify')
 })
 
 test('code_server stats exposes counts without any search content', async () => {

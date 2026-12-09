@@ -1,5 +1,6 @@
 import type { ParameterSchemaSpec } from '@deepseek-ai/dsh-tools'
 import { describe, throwIfAborted } from './diagnostics.ts'
+import { errorPayloadOf } from './error-payload.ts'
 import { PREVIEW_LIMIT, SESSION_ENTRY_LIMIT, SESSION_LIMIT } from './limits.ts'
 import type { LocalGit } from './local-git.ts'
 import type { Metrics } from './metrics.ts'
@@ -7,10 +8,9 @@ import { repoDisplayName, shortBranch } from './resolve.ts'
 import { ResultStore, type ResultRecord } from './result-store.ts'
 import type { Resolver } from './resolver.ts'
 import { SearchPageStore } from './search-page.ts'
-import { allowsGatewayFallback, statusOf } from './status.ts'
 import { generatedTaskId } from './task-id.ts'
 import { putCapped } from './ttl-map.ts'
-import { causeType, text } from './values.ts'
+import { text } from './values.ts'
 import { SEARCH_LIMIT, SearchFlow } from './search-flow.ts'
 import { MAX_OPEN_REFS, OPEN_BEFORE, OPEN_LINES, OPEN_MAX_LINES, type Span, OpenFlow } from './open-flow.ts'
 
@@ -45,8 +45,6 @@ export const CODE_PARAMETERS = {
   after: {type: 'number', description: '后 N 行。'},
 } as const satisfies ParameterSchemaSpec
 
-const GATEWAY_FALLBACK = '没有可用节点时，先用 dsh_hub_project_list 取 project_id，再用 dsh_hub_project_get_context 取仓库，最后走 dsh_hub_code_search / dsh_hub_code_open。'
-
 /**
  * 唯一入口：定位、确认、检索、打开全部由这里串起来。
  * 不再要求模型回传 ticket、commit、path，上下文里只留候选卡片和 ref。
@@ -63,27 +61,33 @@ export class CodeTool {
   private nodeUrl: () => string
   private sessions = new Map<string, Session>()
   private metrics?: Metrics
+  /** 失败日志只在这里记一次：节点层只抛不报，避免同一 requestId 出现两条。 */
+  private onFailure?: (error: unknown, operation: string) => void
 
   constructor(
     resolver: Resolver,
     callNode: NodeCall,
     nodeUrl: () => string,
     metrics?: Metrics,
-    options: {asyncIndexing?: boolean; backgroundCall?: NodeCall} = {},
+    options: {asyncIndexing?: boolean; backgroundCall?: NodeCall; onFailure?: (error: unknown, operation: string) => void} = {},
   ) {
     this.resolver = resolver
     this.nodeUrl = nodeUrl
     this.metrics = metrics
+    this.onFailure = options.onFailure
     this.search = new SearchFlow(callNode, this.results, this.pages, {
       asyncIndexing: options.asyncIndexing,
       backgroundCall: options.backgroundCall,
+      onSyncFailure: error => this.onFailure?.(error, 'code'),
     })
     this.opening = new OpenFlow(callNode, this.results)
   }
 
   async execute(args: Record<string, unknown>, options: CodeOptions = {}): Promise<string> {
     if (args.cursor !== undefined && typeof args.cursor !== 'string') {
-      return this.record(this.tag(this.invalidValue('cursor', 'code 返回的 more.cursor 原样回传', args.cursor), generatedTaskId()))
+      // 没有任务上下文时不要编一个新编号；有显式 taskId 才回填。
+      const body = this.invalidValue('cursor', 'code 返回的 more.cursor 原样回传', args.cursor)
+      return this.record(options.taskId ? this.tag(body, options.taskId) : body)
     }
     const cursor = text(args.cursor)
     if (cursor) return this.record(this.slice(cursor, options))
@@ -92,6 +96,7 @@ export class CodeTool {
     try {
       return this.record(this.tag(await this.run(args, options, task, session), task.taskId))
     } catch (error) {
+      this.onFailure?.(error, 'code')
       const body = this.tag(this.failure(error), task.taskId)
       return this.record(body, describe(error).reason)
     }
@@ -262,31 +267,20 @@ export class CodeTool {
   private slice(cursor: string, options: CodeOptions): string {
     const sliced = this.search.slice(cursor, options.taskId)
     if (!sliced) {
-      return JSON.stringify({
+      const body = JSON.stringify({
         status: 'expired',
         cursor,
         message: '续页令牌已过期。',
         next: '重新传 repo 和 query 检索，再用新回包的 more.cursor。',
       })
+      // 令牌过期时页面记录已丢，只能沿用调用方显式给的 taskId；没有就不编新编号。
+      return options.taskId ? this.tag(body, options.taskId) : body
     }
     return this.tag(JSON.stringify(sliced.body), sliced.taskId)
   }
 
   private failure(error: unknown): string {
-    const d = describe(error)
-    const status = statusOf(d.reason)
-    // 只有传输层失败或未配置节点才给网关退路；服务端 500 只交 requestId。
-    const fallback = allowsGatewayFallback(d.reason)
-    return JSON.stringify({
-      status,
-      ...(status === 'unavailable' ? {nodeUrl: this.nodeUrl()} : {}),
-      why: d.message,
-      ...(status === 'aborted' ? {reason: d.reason, retryable: d.retryable} : {}),
-      next: fallback ? `${d.suggestion} ${GATEWAY_FALLBACK}` : d.suggestion,
-      requestId: d.requestId,
-      ...(d.reason === 'UNKNOWN' ? {causeType: causeType(error)} : {}),
-      ...(d.detail ? {detail: d.detail} : {}),
-    })
+    return JSON.stringify(errorPayloadOf(describe(error), {nodeUrl: this.nodeUrl(), error}))
   }
 
   private invalid(field: string): string {

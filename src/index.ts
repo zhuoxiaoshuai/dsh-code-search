@@ -10,6 +10,7 @@ import { CatalogCache } from './catalog-cache.ts'
 import { Resolver } from './resolver.ts'
 import { CodeTool, CODE_DESCRIPTION, CODE_PARAMETERS } from './code-tool.ts'
 import { report } from './diagnostics.ts'
+import { errorPayloadOf } from './error-payload.ts'
 import { Metrics } from './metrics.ts'
 import { optionalTaskId } from './task-id.ts'
 import { canonicalizeNodeUrl } from './gateway-url.ts'
@@ -132,21 +133,16 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
       asyncIndexing: config.asyncIndexing !== false,
       // 后台同步不被 await，不能用执行预算截断它自己的 90 秒。
       backgroundCall: (path, input, timeoutMs, signal) => node.call(path, input, timeoutMs ?? syncTimeoutMs, undefined, signal),
+      // 外露失败在这里记一次带 causes 的日志；节点层只抛不报。
+      onFailure: (e, operation) => { report(log, e, operation, 'code') },
     },
   )
-  const safeError = (e: unknown, operation = 'request') => {
+  const safeError = (e: unknown, operation = 'request', gateway = false) => {
+    // 报告只在这里做一次：metrics 与回包共用同一个 Diagnostic（同一 requestId），
+    // 不再像 0.7.3 那样先 report 取 reason、再由 safeError 内部 report 一遍。
     const d = report(log, e, operation)
     const nodeUrl = node.endpoint()
-    return {
-      status: d.reason === 'ABORTED' ? 'aborted' : 'error',
-      ...(nodeUrl ? {nodeUrl} : {}),
-      reason: d.reason,
-      retryable: d.retryable,
-      why: d.message,
-      next: d.suggestion,
-      requestId: d.requestId,
-      ...(d.detail ? {detail: d.detail} : {}),
-    }
+    return {d, payload: errorPayloadOf(d, {nodeUrl, gateway})}
   }
   ctx.tools.register(defineTool({
     name: 'code',
@@ -180,9 +176,9 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
         }))
       } catch (e) {
         // codeTool 内部已计数；这里只兜住它之外抛出的异常（例如取消信号透传）。
-        const payload = safeError(e, 'code')
-        metrics.record(payload.status === 'aborted' ? 'aborted' : 'error', payload.reason)
-        return JSON.stringify(payload)
+        const failure = safeError(e, 'code', true)
+        metrics.record(failure.payload.status, failure.d.reason)
+        return JSON.stringify(failure.payload)
       }
     },
   }))
@@ -254,14 +250,15 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
         source = 'saved'
         return ok()
       } catch (e) {
-        metrics.record('error', report(log, e, 'code_server').reason)
-        return JSON.stringify(safeError(e, 'code_server'))
+        const failure = safeError(e, 'code_server')
+        metrics.record('error', failure.d.reason)
+        return JSON.stringify(failure.payload)
       }
     },
   }))
   ctx.tools.register(defineTool({
     name: 'code_alias',
-    description: '【辅助】口语别名：不传参数列出全部；只传 name 查询，未命中返回 found:false，此时改用 code 传 repo 定位。只在用户要求记住口语时记录，传 name 和 code 返回的 repo.repoId、repo.gitUrl，分支别名再传 branch（短名会补 refs/heads/）。同名指向其他目标时返回 conflict 且不覆盖，确认后加 replace:true；删除传 name 和 remove:true。',
+    description: '【辅助】口语别名：不传参数列出全部；只传 name 查询，未命中返回 found:false，此时改用 code 传 repo 定位。只在用户要求记住口语时记录，传 name 和 code 返回的 repo.repoId、repo.gitUrl，分支别名再传 branch（短名会补 refs/heads/）。同名指向其他目标时返回 conflict 且不覆盖，确认后加 replace:true；删除传 name 和 remove:true。文件里有无法识别的条目时照常列出可用别名并回 skipped，此时写操作会被拒绝，先修好文件再改。',
     parameters: {name:{type:'string'}, repoId:{type:'string'}, gitUrl:{type:'string'}, branch:{type:'string'}, replace:{type:'boolean'}, remove:{type:'boolean'}},
     timeoutMs: 10_000,
     output: {schema:{type:'string'}, render:(_a: unknown, v: string) => [{type:'text', text:v}], presentationMeta: codeMeta},
@@ -273,8 +270,9 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
         metrics.record('ok')
         return out
       } catch (e) {
-        metrics.record('error', report(log, e, 'code_alias').reason)
-        return JSON.stringify(safeError(e, 'code_alias'))
+        const failure = safeError(e, 'code_alias')
+        metrics.record('error', failure.d.reason)
+        return JSON.stringify(failure.payload)
       }
     },
   }))

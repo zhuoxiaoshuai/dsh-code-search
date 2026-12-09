@@ -1,5 +1,4 @@
 /** Public diagnostics default to catalog text; a node may supply its own sanitized message/suggestion. */
-import { isTransportReason } from './status.ts'
 import { INDEX_RETRY_MS } from './limits.ts'
 export type Diagnostic = {error:string;reason:string;stage:string;message:string;suggestion:string;requestId:string;retryable:boolean;httpStatus?:number;detail?:{field:string;expected:string;received:string}}
 const messages:Record<string,[string,string]> = {
@@ -56,18 +55,6 @@ const reasonGroups:Record<string,string> = {
   BODY_TRAILING_DATA:'INVALID_REQUEST', BODY_TOO_LARGE:'INVALID_REQUEST', BODY_EMPTY:'INVALID_REQUEST',
   METHOD_NOT_ALLOWED:'INVALID_REQUEST', ROUTE_NOT_FOUND:'INVALID_REQUEST', KEYWORD_TOO_LONG:'INVALID_REQUEST',
   OPEN_TARGET_INVALID:'INVALID_REQUEST',
-}
-/**
- * 传输层失败或节点进程不可达：这类原因才允许把用户导向备用网关。
- * 原因集合在 `status.ts` 单一维护，避免两处清单漂移。
- */
-export function transportDown(reason: string): boolean {
-  return isTransportReason(reason)
-}
-
-/** 节点有响应但没完成请求（500、PANIC、索引服务故障等）。 */
-export function serviceFault(reason: string): boolean {
-  return reason === 'SERVICE_FAULT' || reasonGroups[reason] === 'SERVICE_FAULT'
 }
 /** 有些宿主会把异常压成纯文本，丢失 code 字段；从消息里反解常见的网络原因。 */
 const networkCodes:Record<string,string> = {

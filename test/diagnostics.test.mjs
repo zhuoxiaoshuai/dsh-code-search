@@ -1,7 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {SearchNode} from '../src/core.ts'
-import {describe,report,diagnostic,fromWire,transportDown,serviceFault} from '../src/diagnostics.ts'
+import {Resolver} from '../src/resolver.ts'
+import {describe,report,diagnostic,fromWire} from '../src/diagnostics.ts'
 import {statusOf,statusLabel} from '../src/status.ts'
 
 test('network cause classification preserves useful categories without echoing secrets',()=>{
@@ -13,17 +14,7 @@ test('network cause classification preserves useful categories without echoing s
     assert.equal(JSON.parse(lines[0]).requestId,d.requestId)
   }
 })
-test('传输层失败与服务端故障分开判定，调用方错误两边都不算',()=>{
-  for(const reason of ['TIMEOUT','ZOEKT_UNAVAILABLE','DEPENDENCY_UNAVAILABLE','TLS_CA_UNAVAILABLE','INVALID_RESPONSE','DNS_FAILED','CONNECTION_REFUSED'])
-    assert.equal(transportDown(reason),true,reason)
-  for(const reason of ['PANIC','SERVER_STOPPED','SERVICE_FAULT','HTTP_ERROR','ACCESS_DENIED','INVALID_REPOSITORY','BRANCH_UNAVAILABLE','INVALID_QUERY','NOT_CONFIGURED','ABORTED'])
-    assert.equal(transportDown(reason),false,reason)
-
-  for(const reason of ['PANIC','SERVER_STOPPED','SERVICE_FAULT','INTERNAL_ERROR','HTTP_ERROR'])
-    assert.equal(serviceFault(reason),true,reason)
-  for(const reason of ['TIMEOUT','ABORTED','ACCESS_DENIED','NOT_CONFIGURED','INVALID_QUERY'])
-    assert.equal(serviceFault(reason),false,reason)
-
+test('传输层失败与服务端故障落到不同的对外状态',()=>{
   // 状态是给模型看的唯一判别字段：传输层才算 unavailable，服务端 500 只算 error。
   assert.equal(statusOf('TIMEOUT'),'unavailable')
   assert.equal(statusOf('ZOEKT_UNAVAILABLE'),'unavailable')
@@ -163,4 +154,53 @@ test('an unrecognized exception stays unknown instead of blaming the node depend
   assert.equal(d.reason,'UNKNOWN')
   assert.equal(d.error,'INTERNAL_ERROR')
   assert.match(d.message,/没有更多可用的原因信息/)
+})
+
+test('a node failure is logged once as telemetry, and only the exposing layer warns',async()=>{
+  const http=await import('node:http')
+  const server=http.createServer((req,res)=>{res.end('not json')})
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  const lines=[],node=new SearchNode(`http://127.0.0.1:${server.address().port}`)
+  node.setLogger(line=>lines.push(line))
+  try{
+    await assert.rejects(node.call('/repos',{}),error=>describe(error).reason==='INVALID_RESPONSE')
+    const entries=lines.map(JSON.parse)
+    assert.equal(entries.length,1,'节点层只记一条 request-finished，不再额外 report')
+    assert.equal(entries[0].event,'request-finished')
+    assert.equal(entries[0].level,'INFO','是否 WARN 由决定外露的上层判断')
+    assert.equal(entries[0].failed,true)
+    assert.equal(entries[0].reason,'INVALID_RESPONSE')
+    assert.equal(lines.join('').includes('causes'),false,'栈信息由最终外露的一层负责')
+  }finally{
+    await new Promise(resolve=>server.close(resolve))
+  }
+})
+
+test('a recovered fallback stays at INFO instead of warning',async()=>{
+  const http=await import('node:http')
+  const server=http.createServer((req,res)=>{
+    let body=''
+    req.on('data',chunk=>{body+=chunk})
+    req.on('end',()=>{
+      const input=JSON.parse(body||'{}')
+      // 老节点不认 keyword：这是正常兼容回退，不是故障。
+      if(input.keyword){res.end(JSON.stringify({error:'INVALID_REQUEST'}));return}
+      res.end(JSON.stringify({repositories:[{repoId:'a'.repeat(64),gitUrl:'https://git.example/team/pay-center',name:'pay-center'}]}))
+    })
+  })
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  const lines=[],node=new SearchNode(`http://127.0.0.1:${server.address().port}`)
+  node.setLogger(line=>lines.push(line))
+  const resolver=new Resolver((path,input,signal)=>node.call(path,input,undefined,undefined,signal),()=>[])
+  try{
+    const card=await resolver.resolve({intent:'pay-center'})
+    assert.equal(card.status,'need_repo')
+    const entries=lines.map(JSON.parse).filter(item=>item.event==='request-finished')
+    assert.equal(entries.length,2)
+    assert.equal(entries[0].reason,'INVALID_REQUEST')
+    assert.equal(entries[0].level,'INFO','被折叠成回退的失败不应报 WARN')
+    assert.equal(entries[1].level,'INFO')
+  }finally{
+    await new Promise(resolve=>server.close(resolve))
+  }
 })

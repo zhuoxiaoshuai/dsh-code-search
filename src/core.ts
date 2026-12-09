@@ -1,7 +1,7 @@
 import http from 'node:http'
 import https from 'node:https'
 import { canonicalizeNodeUrl, nodeRequestUrl } from './gateway-url.ts'
-import { DiagnosticError, diagnostic, describe, fromWire, requestId, report, throwIfAborted } from './diagnostics.ts'
+import { DiagnosticError, diagnostic, describe, fromWire, requestId, throwIfAborted } from './diagnostics.ts'
 
 /** 单次节点请求（`/search`、`/open`）的预算。 */
 export const searchTimeoutMs = 65_000
@@ -105,6 +105,7 @@ export class SearchNode {
   }
   async call(path: string, input: Record<string, unknown> = {}, timeoutMs = searchTimeoutMs, traceId = requestId(), signal?: AbortSignal): Promise<Record<string, any>> {
     const started = Date.now()
+    let failure: ReturnType<typeof describe> | undefined
     try {
       throwIfAborted(signal)
       if (!this.url) throw new Error('NOT_CONFIGURED')
@@ -121,11 +122,25 @@ export class SearchNode {
       if (!ok) throw new DiagnosticError(diagnostic('DEPENDENCY_UNAVAILABLE', 'HTTP_ERROR', 'node', traceId, status))
       return data
     } catch (e) {
-      const d = describe(e, 'node', traceId)
-      d.requestId = traceId
-      report(this.log, new DiagnosticError(d, e), path, 'node', traceId)
-      throw new DiagnosticError(d, e)
+      // 这里只抛不报：这次失败可能被上层折成「换接口重试」的正常回退，也可能最终外露。
+      // 本层只记一条 INFO 遥测行；是否需要 WARN 由决定外露的上层统一判断。
+      failure = describe(e, 'node', traceId)
+      failure.requestId = traceId
+      throw new DiagnosticError(failure, e)
     }
-    finally { try { this.log(JSON.stringify({time:new Date().toISOString(), component:'dsh-code-search', operation:path, requestId:traceId, durationMs:Date.now()-started, event:'request-finished'})) } catch { console.error(JSON.stringify({error:'LOG_UNAVAILABLE', requestId:traceId})) } }
+    finally {
+      try {
+        this.log(JSON.stringify({
+          time: new Date().toISOString(),
+          component: 'dsh-code-search',
+          operation: path,
+          requestId: traceId,
+          durationMs: Date.now() - started,
+          event: 'request-finished',
+          level: 'INFO',
+          ...(failure ? {failed: true, reason: failure.reason} : {failed: false}),
+        }))
+      } catch { console.error(JSON.stringify({error: 'LOG_UNAVAILABLE', requestId: traceId})) }
+    }
   }
 }

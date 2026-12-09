@@ -134,6 +134,7 @@ test('a pending index returns indexing immediately and syncs once in the backgro
 
 test('a failed background sync surfaces on the next search instead of crashing', async () => {
   let searches = 0
+  const failures = []
   const {tool, calls} = harness({
     search: () => {
       searches += 1
@@ -142,15 +143,40 @@ test('a failed background sync surfaces on the next search instead of crashing',
     sync: async () => {
       throw nodeError('SERVICE_FAULT')
     },
-  })
+  }, {onFailure: (error, operation) => failures.push({error, operation})})
   await confirm(tool)
   const first = parse(await tool.execute({query: 'count'}, {}))
   assert.equal(first.status, 'indexing')
   await new Promise(resolve => setTimeout(resolve, 0))
   const second = parse(await tool.execute({query: 'count'}, {}))
-  assert.equal(second.status, 'indexing')
-  assert.equal(second.syncStarted, true)
+  assert.equal(second.status, 'error')
+  assert.equal(second.reason, 'SERVICE_FAULT')
+  assert.equal(second.syncStarted, undefined)
   assert.equal(searches, 2)
+  assert.equal(calls.filter(call => call.path === '/sync').length, 1)
+  assert.equal(failures.filter(item => item.operation === 'code').length, 1, '后台失败只记一条日志')
+})
+
+test('the failure memory expires so a later search may start the sync again', async () => {
+  const {tool, calls} = harness({
+    search: () => { throw nodeError('INDEX_PENDING') },
+    sync: async () => { throw nodeError('SERVICE_FAULT') },
+  })
+  await confirm(tool)
+  await tool.execute({query: 'count'}, {})
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(parse(await tool.execute({query: 'count'}, {})).status, 'error')
+
+  const realNow = Date.now
+  Date.now = () => realNow() + 61_000
+  try {
+    const retried = parse(await tool.execute({query: 'count'}, {}))
+    assert.equal(retried.status, 'indexing')
+    assert.equal(retried.syncStarted, true)
+  } finally {
+    Date.now = realNow
+  }
+  await new Promise(resolve => setTimeout(resolve, 0))
   assert.equal(calls.filter(call => call.path === '/sync').length, 2)
 })
 
@@ -248,6 +274,16 @@ test('should keep the requested window when the node reports invalid line number
     assert.equal(opened.startLine, 1)
     assert.equal(opened.endLine, 100)
   }
+})
+
+test('should accept a node that echoes no window at all, at the requested window', async () => {
+  const {tool} = harness({open: () => ({content: 'const count = 1'})})
+  await confirm(tool)
+  const searched = parse(await tool.execute({query: 'count'}, {}))
+  const opened = parse(await tool.execute({ref: searched.matches[0].ref}, {}))
+  assert.equal(opened.status, 'ok', '不回显行号是兼容取舍，不是失败')
+  assert.equal(opened.startLine, 1)
+  assert.equal(opened.endLine, 100)
 })
 
 test('should accept an echoed window inside the requested range', async () => {
@@ -349,6 +385,14 @@ test('should blame the node dependency instead of the local network', async () =
   assert.match(result.next, /不要用同一参数重试/)
   assert.equal('error' in result, false)
   assert.equal('reason' in result, false)
+})
+
+test('a failed call reports once through the failure hook', async () => {
+  let failures = 0
+  const {tool} = harness({repos: () => { throw nodeError('SERVICE_FAULT') }}, {onFailure: () => { failures += 1 }})
+  const result = parse(await tool.execute({repo: 'pay'}, {}))
+  assert.equal(result.status, 'error')
+  assert.equal(failures, 1, '外露失败只上报一次，避免与节点层重复')
 })
 
 test('should explain denied access without echoing an error code', async () => {
