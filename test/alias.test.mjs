@@ -37,6 +37,7 @@ test('spoken names resolve to one repository or branch', () => {
     const branch = dispatchAlias({name: '支付主干', repoId, gitUrl, branch: 'master'}, home)
     assert.deepEqual(branch, {name: '支付主干', repoId, gitUrl, branch: 'refs/heads/master'})
     assert.deepEqual(dispatchAlias({name: '支付主干', repoId, gitUrl, branch: 'refs/heads/master'}, home), branch)
+    assert.deepEqual(dispatchAlias({name: '支付主干', repoId, gitUrl, branch: 'origin/master'}, home), branch)
     const listed = dispatchAlias({}, home).aliases.map(item => item.name)
     assert.deepEqual(listed, ['pay', '支付', '支付主干'])
 
@@ -93,6 +94,34 @@ test('invalid alias input and a corrupt book do not overwrite the file', () => {
     assert.equal(failed.diagnostic.reason, 'CONFIG_READ_FAILED')
     assert.equal(JSON.stringify(failed.diagnostic).includes('secret-canary'), false)
     assert.equal(readFileSync(aliasFile(home), 'utf8'), '{ "token": "secret-canary" }')
+  } finally {
+    rmSync(home, {recursive: true, force: true})
+  }
+})
+
+test('unreadable rows are skipped and counted, while writes stay blocked', () => {
+  const home = homeDir()
+  try {
+    dispatchAlias({name: '支付', repoId, gitUrl}, home)
+    const book = JSON.parse(readFileSync(aliasFile(home), 'utf8'))
+    book.aliases.push({name: '损坏', repoId: 'nope', gitUrl})
+    book.aliases.push({name: '支付', repoId: otherId, gitUrl: otherUrl})
+    writeFileSync(aliasFile(home), JSON.stringify(book), 'utf8')
+
+    const listed = dispatchAlias({}, home)
+    assert.deepEqual(listed.aliases.map(item => item.name), ['支付'])
+    assert.equal(listed.skipped, 2, '非法条目与重名条目都要计数')
+    // 查询指向好条目时照常可用，不受坏行影响。
+    assert.equal(dispatchAlias({name: '支付'}, home).found, true)
+
+    for (const args of [
+      {name: '别的', repoId, gitUrl},
+      {name: '支付', remove: true},
+    ]) {
+      const error = thrown(() => dispatchAlias(args, home))
+      assert.equal(error.diagnostic.reason, 'CONFIG_READ_FAILED', '写操作不能顺手删掉没读懂的行')
+    }
+    assert.equal(JSON.parse(readFileSync(aliasFile(home), 'utf8')).aliases.length, 3, '文件原样保留')
   } finally {
     rmSync(home, {recursive: true, force: true})
   }

@@ -1,8 +1,11 @@
 /**
- * 带 TTL 与容量上限的 Map：ticket、ref、页令牌三处共用一份实现。
+ * 带 TTL 与容量上限的 Map：ticket、ref、页令牌、待确认卡片共用一份实现。
  *
- * 读命中即「最近使用」（前移到插入序末尾），容量满时淘汰最久未用的一条。
+ * 读命中默认即「最近使用」（前移到插入序末尾），容量满时淘汰最久未用的一条。
  * `get` 返回的是存储对象的引用，调用方要复制再返回就自己复制。
+ *
+ * 两个可选能力给「按创建时间过期、读不改淘汰顺序」的调用方（待确认卡片）：
+ * `put` 可指定到期时间，`replace` 原地换值且不延长 TTL，`get({touch:false})` 不前移。
  */
 export class TtlMap<V> {
   private entries = new Map<string, {value: V; expiresAt: number}>()
@@ -16,7 +19,7 @@ export class TtlMap<V> {
     this.now = now
   }
 
-  put(key: string, value: V): void {
+  put(key: string, value: V, expiresAt?: number): void {
     this.prune()
     this.entries.delete(key)
     while (this.entries.size >= this.limit) {
@@ -24,19 +27,33 @@ export class TtlMap<V> {
       if (oldest === undefined) break
       this.entries.delete(oldest)
     }
-    this.entries.set(key, {value, expiresAt: this.now() + this.ttlMs})
+    this.entries.set(key, {value, expiresAt: expiresAt ?? this.now() + this.ttlMs})
   }
 
-  get(key: string): V | undefined {
+  /** 原地换值：保留插入顺序与到期时间；键不存在或已过期返回 false。 */
+  replace(key: string, value: V): boolean {
+    const entry = this.entries.get(key)
+    if (!entry) return false
+    if (entry.expiresAt <= this.now()) {
+      this.entries.delete(key)
+      return false
+    }
+    this.entries.set(key, {value, expiresAt: entry.expiresAt})
+    return true
+  }
+
+  get(key: string, options: {touch?: boolean} = {}): V | undefined {
     const entry = this.entries.get(key)
     if (!entry) return undefined
     if (entry.expiresAt <= this.now()) {
       this.entries.delete(key)
       return undefined
     }
-    // 读取即视为最近使用，避免活跃条目被先进先出挤掉。
-    this.entries.delete(key)
-    this.entries.set(key, entry)
+    if (options.touch !== false) {
+      // 读取即视为最近使用，避免活跃条目被先进先出挤掉。
+      this.entries.delete(key)
+      this.entries.set(key, entry)
+    }
     return entry.value
   }
 

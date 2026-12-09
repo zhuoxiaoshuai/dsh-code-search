@@ -18,6 +18,10 @@ export const PAGE_TTL_MS = 10 * 60 * 1000
 export const PAGE_LIMIT = 50
 export const PAGE_SIZE = 20
 
+/** 待确认卡片：一次确认通常在一轮内完成，10 分钟足够，过期即要求重新定位。 */
+export const RESOLUTION_TTL_MS = 10 * 60 * 1000
+export const RESOLUTION_LIMIT = 100
+
 /** 索引未就绪时让模型等待的间隔；文案与 `retryAfterMs` 都从这里派生。 */
 export const INDEX_RETRY_MS = 60_000
 
