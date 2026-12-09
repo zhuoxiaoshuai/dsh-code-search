@@ -13,8 +13,3 @@ export function orderMatches<T extends {path?: string}>(matches: T[]): T[] {
   }
   return first.concat(rest)
 }
-
-export function limitMatches<T extends {path?: string}>(matches: T[], limit: number): {matches: T[]; truncated: boolean} {
-  if (matches.length <= limit) return {matches, truncated: false}
-  return {matches: orderMatches(matches).slice(0, limit), truncated: true}
-}

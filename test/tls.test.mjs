@@ -53,17 +53,19 @@ test('tlsVerify: true rejects a self-signed node with a TLS reason', async () =>
   }
 })
 
-test('setTlsVerify toggles the next request without rebuilding the endpoint', async () => {
+test('each SearchNode keeps its own TLS mode without rebuilding the endpoint', async () => {
   const {server, url} = await selfSignedNode()
   try {
-    const node = new SearchNode(url, true)
-    node.setLogger(() => {})
-    node.setTlsVerify(false)
-    assert.equal(node.tlsMode(), 'insecure')
-    const data = await node.call('/repos', {})
+    const insecure = new SearchNode(url, false)
+    insecure.setLogger(() => {})
+    assert.equal(insecure.tlsMode(), 'insecure')
+    const data = await insecure.call('/repos', {})
     assert.deepEqual(data.repositories, [])
-    node.setTlsVerify(true)
-    await assert.rejects(node.call('/repos', {}), error => error instanceof DiagnosticError)
+
+    const strict = new SearchNode(url, true)
+    strict.setLogger(() => {})
+    assert.equal(strict.tlsMode(), 'verify')
+    await assert.rejects(strict.call('/repos', {}), error => error instanceof DiagnosticError)
   } finally {
     await closeServer(server)
   }

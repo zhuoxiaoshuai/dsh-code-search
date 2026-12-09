@@ -154,3 +154,23 @@ test('resolution entries expire and stay within their capacity', () => {
   assert.equal(store.size(), 2)
   assert.equal(store.get(one.id), undefined)
 })
+
+test('updating candidates does not renew a resolution lease', () => {
+  let clock = 1000
+  const store = new ResolutionStore(100, 10, () => clock)
+  const created = store.create({stage: 'repo', intent: 'a', repoCandidates: [], branchCandidates: []})
+  clock = 1080
+  assert.ok(store.update(created.id, {stage: 'branch', intent: 'a', repoCandidates: [], branchCandidates: []}))
+  clock = 1100
+  assert.equal(store.get(created.id), undefined, '到期仍按创建时刻算')
+})
+
+test('a read does not move a resolution ahead in the eviction order', () => {
+  let clock = 1000
+  const store = new ResolutionStore(100, 2, () => clock)
+  const first = store.create({stage: 'repo', intent: 'a', repoCandidates: [], branchCandidates: []})
+  store.create({stage: 'repo', intent: 'b', repoCandidates: [], branchCandidates: []})
+  assert.ok(store.get(first.id))
+  store.create({stage: 'repo', intent: 'c', repoCandidates: [], branchCandidates: []})
+  assert.equal(store.get(first.id), undefined, '读过的第一张卡仍按创建顺序淘汰')
+})

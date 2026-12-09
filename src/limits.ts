@@ -32,3 +32,22 @@ export const SESSION_LIMIT = 256
 
 /** 节点返回的预览长度上限；再长也不进模型上下文。 */
 export const PREVIEW_LIMIT = 240
+
+/** `/open` 单行裁剪：防 minified/压缩文件把一行撑成整篇。 */
+export const OPEN_LINE_CHARS = 400
+/** `/open` 单个引用的内容字符预算；命中行始终保留。 */
+export const OPEN_CONTENT_CHARS = 12_000
+/** 一次 `refs` 批量打开的字符总预算，超出的条目按剩余量二次裁剪。 */
+export const OPEN_TOTAL_CHARS = 24_000
+/** 仓库卡片里的描述与标题长度上限。 */
+export const REPO_DESCRIPTION_CHARS = 80
+export const REPO_LABEL_CHARS = 48
+
+/** 仓库/分支卡片的默认页与上限，卡片构造与节点回包解析共用同一份。 */
+export const BRANCH_PAGE_DEFAULT = 5
+export const BRANCH_PAGE_MAX = 100
+export const REPO_PAGE_DEFAULT = 10
+export const REPO_PAGE_MAX = 50
+/** 卡片标题里的意图长度与参数长度上限。 */
+export const INTENT_LABEL_LIMIT = 40
+export const MAX_INTENT_LENGTH = 200

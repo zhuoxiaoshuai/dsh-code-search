@@ -6,10 +6,9 @@
  * 只是投影成不同形状；返回 `undefined` 统一表示「这个接口没给可用结构」。
  */
 import { validBranch } from './alias.ts'
+import { BRANCH_PAGE_DEFAULT } from './limits.ts'
 import { repoDisplayName } from './resolve.ts'
 import type { RankedBranch, RankedRepo, RepoBranch, RepoEntry } from './resolve.ts'
-
-const BRANCH_WINDOW_DEFAULT = 5
 
 /** `/repos` 的一个仓库：节点字段原样保留，分支数组可能缺失。 */
 export type NodeRepo = {repoId: string; gitUrl: string; name?: string; branches: RepoBranch[]}
@@ -101,6 +100,6 @@ export function readBranchPage(data: unknown, keyword: string): BranchPage | und
   const page = typeof meta.page === 'number' && meta.page >= 1 ? meta.page : 1
   const pageSize = typeof meta.pageSize === 'number' && meta.pageSize >= 1
     ? meta.pageSize
-    : Math.max(items.length, BRANCH_WINDOW_DEFAULT)
+    : Math.max(items.length, BRANCH_PAGE_DEFAULT)
   return {items, total, page, pageSize, hasMore: meta.hasMore === true}
 }

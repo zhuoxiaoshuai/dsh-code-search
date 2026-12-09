@@ -4,6 +4,7 @@
  * 只处理 ref 与节点 `/open`；任务编号由调用方传入，这里不读 session。
  */
 import { describe } from './diagnostics.ts'
+import { OPEN_CONTENT_CHARS, OPEN_LINE_CHARS, OPEN_TOTAL_CHARS } from './limits.ts'
 import type { ResultRecord, ResultStore } from './result-store.ts'
 import { statusOf } from './status.ts'
 import { bound, positiveLine } from './values.ts'
@@ -18,6 +19,74 @@ const DEFAULT_AFTER = OPEN_LINES - OPEN_BEFORE - 1
 export type Span = {before: number; after: number}
 
 type NodeCall = (path: string, input: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal) => Promise<Record<string, any>>
+
+const CLIP_MARK = '…（内容已截断）'
+
+/** 每行先按字符裁剪：压缩/单行文件不能靠行数限制兜住体积。 */
+function clipLine(line: string): {text: string; clipped: boolean} {
+  const chars = [...line]
+  if (chars.length <= OPEN_LINE_CHARS) return {text: line, clipped: false}
+  return {text: `${chars.slice(0, OPEN_LINE_CHARS).join('')}…`, clipped: true}
+}
+
+/**
+ * 内容体积裁剪：默认保留窗口开头；命中行落在预算之外时改为保留命中行附近的尾部，
+ * 保证「读到的上下文里一定有那一行」。行数限制仍由节点 300 行兜底，这里只管字符。
+ */
+function clipContent(content: string, matchedOffset: number): {content: string; truncated: boolean} {
+  let lineClipped = false
+  const lines = content.split('\n').map(line => {
+    const clipped = clipLine(line)
+    if (clipped.clipped) lineClipped = true
+    return clipped.text
+  })
+  const text = lines.join('\n')
+  if (text.length <= OPEN_CONTENT_CHARS) return {content: text, truncated: lineClipped}
+  const budget = OPEN_CONTENT_CHARS - CLIP_MARK.length - 2
+  const matchedIndex = Math.min(Math.max(0, matchedOffset), Math.max(0, lines.length - 1))
+
+  let head = ''
+  let headLines = 0
+  for (const line of lines) {
+    const candidate = head ? `${head}\n${line}` : line
+    if (candidate.length > budget) break
+    head = candidate
+    headLines += 1
+  }
+  if (matchedIndex < headLines) {
+    return {content: `${head}\n${CLIP_MARK}`, truncated: true}
+  }
+  let tail = ''
+  let tailStart = matchedIndex
+  for (let index = matchedIndex; index >= 0; index -= 1) {
+    const candidate = tail ? `${lines[index]}\n${tail}` : lines[index]
+    if (candidate.length > budget - 20) break
+    tail = candidate
+    tailStart = index
+  }
+  return {content: `…（前 ${tailStart} 行已省略）\n${tail}\n${CLIP_MARK}`, truncated: true}
+}
+
+/** 批量总预算：剩余空间不足时只留标记，不把最后一条悄悄截成半句话。 */
+function trimBatch(results: Record<string, unknown>[]): void {
+  let used = 0
+  for (let index = 0; index < results.length; index += 1) {
+    const item = results[index]
+    if (item.status !== 'ok' || typeof item.content !== 'string') continue
+    const remaining = OPEN_TOTAL_CHARS - used
+    if (item.content.length <= remaining) {
+      used += item.content.length
+      continue
+    }
+    if (remaining > 1_000) {
+      const cut = `${item.content.slice(0, remaining - CLIP_MARK.length - 1)}\n${CLIP_MARK}`
+      results[index] = {...item, content: cut, contentChars: cut.length, contentTruncated: true}
+      used += cut.length
+      continue
+    }
+    results[index] = {...item, content: '…（本批内容已达上限，未展示）', contentChars: 0, contentTruncated: true}
+  }
+}
 
 export class OpenFlow {
   private callNode: NodeCall
@@ -72,6 +141,7 @@ export class OpenFlow {
       }
     }))
     const opened = results.filter(item => item.status === 'ok').length
+    trimBatch(results)
     return JSON.stringify({
       status: opened > 0 ? 'ok' : 'unknown',
       count: results.length,
@@ -82,8 +152,9 @@ export class OpenFlow {
   }
 
   /**
-   * 打开一个引用：请求窗口由 before/after 决定，仍做内容、commit、回显窗口三重校验。
-   * 任一项不符就返回 unknown，绝不把可疑内容当固定版本证据。
+   * 打开一个引用：请求窗口由 before/after 决定。
+   * 内容非空、commit 与请求一致是必校验项；节点回显行号窗口时，回显窗口还要落在请求窗口内。
+   * 任一不符就返回 unknown，绝不把可疑内容当固定版本证据；完全不回显的按请求窗口接受（兼容老节点）。
    */
   async openOne(ref: string, entry: ResultRecord, taskId: string, span: Span, signal?: AbortSignal): Promise<Record<string, unknown>> {
     const startLine = Math.max(1, entry.line - span.before)
@@ -132,6 +203,7 @@ export class OpenFlow {
     }
     const openedStart = hasEchoWindow ? echoedStart : startLine
     const openedEnd = hasEchoWindow ? echoedEnd : endLine
+    const clipped = clipContent(data.content, entry.line - openedStart)
     return {
       status: 'ok',
       ref,
@@ -141,7 +213,9 @@ export class OpenFlow {
       startLine: openedStart,
       endLine: openedEnd,
       truncated: data.truncated === true,
-      content: data.content,
+      content: clipped.content,
+      contentChars: clipped.content.length,
+      ...(clipped.truncated ? {contentTruncated: true} : {}),
     }
   }
 }

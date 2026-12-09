@@ -94,7 +94,6 @@ export class SearchNode {
     this.tlsVerify = tlsVerify
     if (url) this.setUrl(url)
   }
-  setTlsVerify(value: boolean): void { this.tlsVerify = value }
   /** 清空地址（重置为「未配置」），不走规范化校验。 */
   clear(): void { this.url = '' }
   tlsMode(): 'verify' | 'insecure' { return this.tlsVerify ? 'verify' : 'insecure' }
