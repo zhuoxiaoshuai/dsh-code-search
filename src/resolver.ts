@@ -11,8 +11,8 @@ import { Catalog, type NodeCall } from './catalog.ts'
 import { throwIfAborted } from './diagnostics.ts'
 import { ResolutionStore } from './resolve.ts'
 import { TicketStore } from './tickets.ts'
-import { browse as browseStage, pageRepos, resolveText as resolveTextStage, start as startStage } from './repo-stage.ts'
-import { pickBranch, pickRepo } from './branch-stage.ts'
+import { browse as browseStage, pageRepos, pickRepo, resolveText as resolveTextStage, start as startStage } from './repo-stage.ts'
+import { pickBranch } from './branch-stage.ts'
 import { pageBranches } from './branch-page.ts'
 import {
   argError, defaultAliases, expiredResolution, invalidResolve, MAX_INTENT_LENGTH, pageNumber, text,
@@ -79,6 +79,11 @@ export class Resolver {
     const resolution = this.resolutions.get(id)
     if (!resolution) expiredResolution()
     const page = pageNumber(args.page)
+    if (args.page !== undefined && page === undefined) argError('page', '从 1 开始的整数', args.page)
+    const rawSize = args.pageSize
+    if (rawSize !== undefined && (typeof rawSize !== 'number' || !Number.isInteger(rawSize) || rawSize < 1)) {
+      argError('pageSize', '1 以上的整数', rawSize)
+    }
     if (page !== undefined) {
       if (resolution.stage === 'repo') return pageRepos(this.stages, id, resolution, page, args)
       return pageBranches(this.stages, id, resolution, page, args, signal)

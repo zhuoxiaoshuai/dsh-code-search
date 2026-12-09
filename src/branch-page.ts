@@ -2,8 +2,9 @@
  * 分支窗口：建议列表一次取满、本地排序切页；本地窗口不够时翻页回到服务端。
  */
 import { sortBranchSuggestions, suggestBranches, type RankedRepo, type RepoBranch } from './resolve.ts'
+import { setBranchStage } from './branch-card.ts'
 import {
-  BRANCH_PAGE_DEFAULT, BRANCH_PAGE_MAX, branchAsk, invalidResolve, pageSizeOf, toRankedBranch, toRepoBranch,
+  BRANCH_PAGE_DEFAULT, BRANCH_PAGE_MAX, invalidResolve, pageSizeOf, toRankedBranch, toRepoBranch,
   type BranchPageInfo,
 } from './server-api.ts'
 import type { Resolution } from './resolve.ts'
@@ -81,14 +82,11 @@ export async function pageBranches(
     ? localPage(repo.branches, total, page, size)
     : await serverPage(stages, repo, page, size, signal)
   const candidates = info.display.map(toRankedBranch)
-  stages.resolutions.update(id, {
-    stage: 'branch',
-    intent: resolution.intent,
-    repoCandidates: resolution.repoCandidates,
-    branchCandidates: candidates,
-    repo,
-    branchHint: resolution.branchHint,
-    branchTotal: info.total,
+  const result = setBranchStage(stages, {
+    id, intent: resolution.intent, repo, candidates, hint: resolution.branchHint, total: info.total, page: info,
+    question: `第 ${info.page} 页分支（共 ${info.total} 个），请选择或输入分支名：`,
   })
-  return branchAsk(id, repo, candidates, `第 ${info.page} 页分支（共 ${info.total} 个），请选择或输入分支名：`, info)
+  // 总数来自本地池时只是下限，告诉模型不能据此判断「已到最后一页」。
+  if (resolution.branchTotal === undefined) result.totalKnown = false
+  return result
 }

@@ -23,6 +23,19 @@ function serverSetup(handlers = {}) {
   return {resolver, calls}
 }
 
+test('an invalid page is rejected as a parameter error instead of falling through', async () => {
+  const {resolver} = serverSetup()
+  const first = await resolver.resolve({intent: '支付'})
+  await assert.rejects(
+    resolver.resolve({resolutionId: first.resolutionId, page: 0}),
+    error => error instanceof DiagnosticError && error.diagnostic.detail?.field === 'page',
+  )
+  await assert.rejects(
+    resolver.resolve({resolutionId: first.resolutionId, page: 1, pageSize: 0}),
+    error => error instanceof DiagnosticError && error.diagnostic.detail?.field === 'pageSize',
+  )
+})
+
 test('the node repository and branch endpoints drive repository and branch confirmation', async () => {
   const {resolver, calls} = serverSetup({
     branches: keyword => keyword === ''
@@ -95,7 +108,8 @@ test('an unknown node branch falls back to node suggestions', async () => {
   assert.equal(third.status, 'need_branch')
   assert.match(third.ask.question, /没有找到分支/)
   assert.deepEqual(third.ask.options.map(item => item.label), ['master', 'main'])
-  assert.equal(calls.filter(call => call.path === '/branches' && call.input.keyword === '').length, 2)
+  // 建议池在确认仓库时已经拉过，miss 的候选名不能再打一次 `/branches keyword=''`。
+  assert.equal(calls.filter(call => call.path === '/branches' && call.input.keyword === '').length, 1)
 })
 
 test('an empty repository keeps the branch card instead of failing', async () => {
@@ -192,8 +206,34 @@ test('an oversized page size is clamped before it reaches the node', async () =>
   assert.equal(paged.input.pageSize, 100)
 })
 
-test('branch suggestions cover the whole first window instead of the server order', async () => {
-  const branches = Array.from({length: 7}, (_, index) => ({name: `refs/heads/feature/${index}`}))
+test('a failed branch name keeps the server total so later pages stay server-side', async () => {
+  const calls = []
+  const resolver = new Resolver(async (path, input) => {
+    calls.push({path, input})
+    if (path === '/repos') return {repositories: [{repoId, gitUrl, name: 'pay-center'}]}
+    if (path === '/branches') {
+      if (input.keyword === 'nope') return {branches: [], total: 500, page: 1, pageSize: 5, hasMore: false}
+      if (input.page === 2) return {branches: [{name: 'refs/heads/release/6'}], total: 500, page: 2, pageSize: 5, hasMore: true}
+      return {
+        branches: Array.from({length: 5}, (_, index) => ({name: `refs/heads/feature/${index}`})),
+        total: 500, page: 1, pageSize: 100, hasMore: true,
+      }
+    }
+    throw new Error(`unexpected ${path}`)
+  }, () => [])
+  const first = await resolver.resolve({intent: 'pay-center'})
+  const second = await resolver.resolve({resolutionId: first.resolutionId, optionValue: first.ask.options[0].value})
+  const third = await resolver.resolve({resolutionId: second.resolutionId, branchName: 'nope'})
+  assert.equal(third.status, 'need_branch')
+
+  await resolver.resolve({resolutionId: third.resolutionId, page: 2, pageSize: 5})
+  // 分支总数不能被本地池（5）覆盖：miss 之后的翻页仍要回服务端。
+  const paged = calls.filter(call => call.path === '/branches').at(-1)
+  assert.equal(paged.input.page, 2)
+  assert.equal(paged.input.pageSize, 5)
+})
+
+test('branch suggestions cover the whole first window instead of the server order', async () => {  const branches = Array.from({length: 7}, (_, index) => ({name: `refs/heads/feature/${index}`}))
   branches.push({name: 'refs/heads/master'})
   const resolver = new Resolver(async (path) => {
     if (path === '/repos') return {repositories: [{repoId, gitUrl, name: 'pay-center'}]}

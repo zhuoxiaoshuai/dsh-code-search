@@ -4,11 +4,14 @@
 import { aliasRepo, rankAliases, rankBranches, rankRepos, repoDisplayName, shortBranch, suggestBranches } from './resolve.ts'
 import type { RankedRepo, RepoBranch, Resolution } from './resolve.ts'
 import { sameRepo, type LocalGit, type LocalGitSource } from './local-git.ts'
-import { aliasHit, branchFromText } from './branch-stage.ts'
+import { aliasHit, branchByName, branchFromText } from './branch-stage.ts'
+import { aliasBranchCard, setBranchStage } from './branch-card.ts'
+import { suggestPage } from './branch-page.ts'
 import {
-  BRANCH_PAGE_DEFAULT, branchAsk, branchTokens, invalidResolve, localCheckoutOf, notFound, repoAsk, repoEntryToRanked,
-  repoPageSizeOf, stripCodeNoise,
+  argError, BRANCH_PAGE_DEFAULT, branchTokens, invalidResolve, localCheckoutOf, notFound, repoAsk, repoEntryToRanked,
+  repoOptions, repoPageSizeOf, selectionIndex, stripCodeNoise, toRankedBranch,
 } from './server-api.ts'
+import type { BranchPageInfo } from './server-api.ts'
 import type { Stages } from './stage.ts'
 
 export async function start(
@@ -131,11 +134,9 @@ function localBranchCard(
 ): Record<string, unknown> {
   const display = ranked.slice(0, BRANCH_PAGE_DEFAULT)
   const total = repo.branches.length
-  const created = stages.resolutions.create({
-    stage: 'branch', intent, repoCandidates: [repo], branchCandidates: display, repo, branchHint, branchTotal: total,
-  })
-  return branchAsk(created.id, repo, display, question, {
-    total, page: 1, pageSize: BRANCH_PAGE_DEFAULT, hasMore: total > display.length,
+  return setBranchStage(stages, {
+    intent, repo, candidates: display, hint: branchHint, total, question,
+    page: {total, page: 1, pageSize: BRANCH_PAGE_DEFAULT, hasMore: total > display.length},
   })
 }
 
@@ -158,4 +159,36 @@ export function pageRepos(
     current,
     size,
   )
+}
+
+/** 仓库确认后进入分支阶段：别名分支、手输/推断分支、建议窗口都从这里分流。 */
+export async function pickRepo(
+  stages: Stages,
+  id: string,
+  resolution: Resolution,
+  option: string | undefined,
+  branchName: string | undefined,
+  signal?: AbortSignal,
+): Promise<Record<string, unknown>> {
+  const index = selectionIndex(option, repoOptions(resolution.repoCandidates))
+  if (!index) argError('optionValue', '传 ask.options[].value（如 repo:...）', option)
+  const repo = resolution.repoCandidates[index - 1]
+  if (!repo) argError('optionValue', '选项超出当前候选范围，请使用最新一次返回的 ask.options[].value', option)
+  // 别名里记录的分支同样是推断，先让用户确认；无需再查远程分支。
+  if (repo.aliasBranch) {
+    return aliasBranchCard(stages, id, resolution.intent, repo, repo.aliasBranch)
+  }
+  const hint = branchName || resolution.branchHint
+  // 只有用户在卡片里手输的分支算已确认；模型传回或推断出来的（包括与仓库一起传的
+  // branch 参数）都要先出确认卡——工具无法分辨来源，就一律不跳过用户确认。
+  if (hint) return branchByName(stages, id, resolution.intent, repo, hint, true, signal)
+  let info: BranchPageInfo | undefined
+  if (!repo.branches.length) {
+    info = await suggestPage(stages, repo, signal)
+    repo.branches = info.pool
+  }
+  const candidates = info ? info.display.map(toRankedBranch) : suggestBranches(repo.branches)
+  return setBranchStage(stages, {
+    id, intent: resolution.intent, repo, candidates, total: info?.total, page: info,
+  })
 }

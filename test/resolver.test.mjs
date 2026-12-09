@@ -385,3 +385,58 @@ test('should carry next-step guidance when a resolution reaches each status', as
   assert.equal(missing.status, 'not_found')
   assert.match(missing.next, /不要重试/)
 })
+
+/** 七个分支，第一页只放得下五个：release/2.0 与 release/3.0 落在卡片之外。 */
+function wideBranchSetup() {
+  const branches = ['master', 'main', 'feature/alpha', 'feature/beta', 'release/1.0', 'release/2.0', 'release/3.0']
+    .map(name => ({name: `refs/heads/${name}`}))
+  return new Resolver(async (path, input) => {
+    if (path === '/repos') return {repositories: [{repoId: ids.pay, gitUrl: payUrl, name: 'pay-center'}]}
+    if (path === '/branches') {
+      const matched = input.keyword ? branches.filter(item => item.name.includes(input.keyword)) : branches
+      return {branches: matched, total: matched.length, page: 1, pageSize: input.pageSize ?? 5, hasMore: false}
+    }
+    throw new DiagnosticError(diagnostic('INVALID_REQUEST', 'INVALID_REQUEST', 'node'))
+  }, () => [])
+}
+
+test('a branch outside the visible card still asks for confirmation before a ticket', async () => {
+  const resolver = wideBranchSetup()
+  const repo = await resolver.resolve({intent: 'pay-center'})
+  const card = await resolver.resolve({resolutionId: repo.resolutionId, optionValue: repo.ask.options[0].value})
+  assert.equal(card.status, 'need_branch')
+  const labels = card.ask.options.map(item => item.label)
+  assert.equal(labels.includes('release/3.0'), false, '这一页看不到 release/3.0')
+
+  const hidden = await resolver.resolve({resolutionId: card.resolutionId, branchName: 'release/3.0'})
+  assert.equal(hidden.status, 'need_branch')
+  assert.equal(hidden.ticket, undefined)
+  assert.match(hidden.ask.question, /确认|匹配/)
+  assert.deepEqual(hidden.ask.options.map(item => item.label), ['release/3.0'])
+
+  const picked = await resolver.resolve({resolutionId: hidden.resolutionId, optionValue: hidden.ask.options[0].value})
+  assert.equal(picked.status, 'ready')
+  assert.equal(picked.branch, 'release/3.0')
+})
+
+test('a branch already shown on the card goes straight to a ticket', async () => {
+  const resolver = wideBranchSetup()
+  const repo = await resolver.resolve({intent: 'pay-center'})
+  const card = await resolver.resolve({resolutionId: repo.resolutionId, optionValue: repo.ask.options[0].value})
+  const visible = await resolver.resolve({resolutionId: card.resolutionId, branchName: 'master'})
+  assert.equal(visible.status, 'ready')
+  assert.equal(visible.branch, 'master')
+})
+
+test('a branch passed together with the repository pick still goes through the branch card', async () => {
+  const resolver = wideBranchSetup()
+  const repo = await resolver.resolve({intent: 'pay-center'})
+  const picked = await resolver.resolve({
+    resolutionId: repo.resolutionId,
+    optionValue: repo.ask.options[0].value,
+    branchName: 'master',
+  })
+  assert.equal(picked.status, 'need_branch')
+  assert.equal(picked.ticket, undefined)
+})
+

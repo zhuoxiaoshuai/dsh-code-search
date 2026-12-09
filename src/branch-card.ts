@@ -3,9 +3,48 @@
  * 这里决定 ticket 什么时候发放，属于对外证据契约的一部分。
  */
 import { normalizeAliasBranch, validBranch } from './alias.ts'
-import { shortBranch, type RankedBranch, type RankedRepo } from './resolve.ts'
-import { branchAsk, expiredResolution, INTENT_LABEL_LIMIT, invalidResolve } from './server-api.ts'
+import { shortBranch, type RankedBranch, type RankedRepo, type ResolutionInput } from './resolve.ts'
+import { branchAsk, expiredResolution, INTENT_LABEL_LIMIT, invalidResolve, type BranchPageMeta } from './server-api.ts'
 import type { Stages } from './stage.ts'
+
+/** 进入分支阶段的唯一写入入口：resolution 与卡片一起生成，避免字段集在多个调用点各自漂移。 */
+export type BranchStageSpec = {
+  /** 已有卡片传 id 原地更新；新建不传。 */
+  id?: string
+  intent: string
+  repo: RankedRepo
+  candidates: RankedBranch[]
+  /** 推断出来的分支线索，仅作后续兜底；不传时沿用已有值。 */
+  hint?: string
+  /** 服务端报告的分支总数；不传时沿用已有值。 */
+  total?: number
+  question?: string
+  page?: BranchPageMeta
+}
+
+export function setBranchStage(stages: Stages, spec: BranchStageSpec): Record<string, unknown> {
+  const existing = spec.id ? stages.resolutions.get(spec.id) : undefined
+  if (spec.id && !existing) expiredResolution()
+  const hint = spec.hint ?? existing?.branchHint
+  const total = spec.total ?? existing?.branchTotal
+  const input: ResolutionInput = {
+    stage: 'branch',
+    intent: spec.intent,
+    repoCandidates: [spec.repo],
+    branchCandidates: spec.candidates,
+    repo: spec.repo,
+    ...(hint ? {branchHint: hint} : {}),
+    ...(total !== undefined ? {branchTotal: total} : {}),
+  }
+  let resolutionId: string
+  if (spec.id) {
+    if (!stages.resolutions.update(spec.id, input)) expiredResolution()
+    resolutionId = spec.id
+  } else {
+    resolutionId = stages.resolutions.create(input).id
+  }
+  return branchAsk(resolutionId, spec.repo, spec.candidates, spec.question, spec.page)
+}
 
 /** 单分支确认卡：已有 resolution 时原地更新，保留暂存的搜索词。 */
 export function singleBranchCard(
@@ -17,24 +56,16 @@ export function singleBranchCard(
   matchedBy: string,
 ): Record<string, unknown> {
   const candidate: RankedBranch = {name: branch, score: 1000, matchedBy}
-  const input = {
-    stage: 'branch' as const,
-    intent,
-    repoCandidates: [repo],
-    branchCandidates: [candidate],
-    repo,
-    branchTotal: 1,
-  }
-  let resolutionId: string
-  if (id) {
-    if (!stages.resolutions.update(id, input)) expiredResolution()
-    resolutionId = id
-  } else {
-    resolutionId = stages.resolutions.create(input).id
-  }
   const alias = matchedBy === '别名分支' && repo.alias ? `（别名：${repo.alias}）` : ''
-  const question = `确认使用仓库 ${repo.displayName}${alias}、分支 ${shortBranch(branch)}？`
-  return branchAsk(resolutionId, repo, [candidate], question, {total: 1, page: 1, pageSize: 1, hasMore: false})
+  return setBranchStage(stages, {
+    id,
+    intent,
+    repo,
+    candidates: [candidate],
+    total: 1,
+    question: `确认使用仓库 ${repo.displayName}${alias}、分支 ${shortBranch(branch)}？`,
+    page: {total: 1, page: 1, pageSize: 1, hasMore: false},
+  })
 }
 
 export function aliasBranchCard(
