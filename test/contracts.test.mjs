@@ -45,23 +45,23 @@ test('search and open windows keep their documented defaults', () => {
 })
 
 test('node budgets stay bounded', () => {
-  assert.equal(searchTimeoutMs, 65_000)
-  assert.equal(syncTimeoutMs, 90_000)
+  assert.equal(searchTimeoutMs, 120_000)
+  assert.equal(syncTimeoutMs, 180_000)
 })
 
 test('the host budget stays longer than every awaited inner request', () => {
   // 内层先超时，调用方才能拿到 TIMEOUT / indexing；倒挂的话只会看到宿主给的 aborted。
-  assert.equal(toolTimeoutMs, 75_000)
+  assert.equal(toolTimeoutMs, 130_000)
   assert.ok(toolTimeoutMs - searchTimeoutMs >= 10_000, '检索请求之后要留收尾余量')
   assert.ok(blockingSyncTimeoutMs < searchTimeoutMs, '同步模式的 /sync 必须短于单次请求预算')
   assert.ok(blockingSyncTimeoutMs + blockingRetryTimeoutMs < toolTimeoutMs, '同步 + 重试之和必须短于工具预算')
-  assert.equal(blockingSearchTimeoutMs + blockingSyncTimeoutMs + blockingRetryTimeoutMs, 60_000)
+  assert.equal(blockingSearchTimeoutMs + blockingSyncTimeoutMs + blockingRetryTimeoutMs, 115_000)
 })
 
 test('one execution budget covers every request of one call', () => {
-  // 一次 code 调用可能串行两次 /repos（keyword + 全量），各自 65 秒会超过宿主预算。
+  // 一次 code 调用可能串行两次 /repos（keyword + 全量），各自 120 秒会超过宿主预算。
   assert.equal(EXECUTION_BUDGET_MS + TOOL_BUDGET_RESERVE_MS, toolTimeoutMs)
-  assert.ok(EXECUTION_BUDGET_MS >= searchTimeoutMs, '单次检索仍然拿满 65 秒')
+  assert.ok(EXECUTION_BUDGET_MS >= searchTimeoutMs, '单次检索拿满 120 秒')
   assert.ok(EXECUTION_BUDGET_MS >= blockingSearchTimeoutMs + blockingSyncTimeoutMs + blockingRetryTimeoutMs, '同步模式三段（首搜 + /sync + 重试）仍装得下')
   assert.ok(MIN_REQUEST_MS > 0 && MIN_REQUEST_MS < EXECUTION_BUDGET_MS)
 })

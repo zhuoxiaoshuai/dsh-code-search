@@ -159,7 +159,7 @@ export class SearchFlow {
   /**
    * 后台索引任务：同一 repoId+branch 只跑一条，完成后自动摘除。
    * 不带调用方 signal：调用方取消只结束本次工具调用，不该打断服务端的索引。
-   * 也不走执行预算：它不被 await，占用的是这一条后台请求自己的 90 秒。
+   * 也不走执行预算：它不被 await，占用的是这一条后台请求自己的 180 秒。
    */
   private syncKey(record: Pick<ResultRecord, 'repoId' | 'gitUrl' | 'branch'>): string {
     return `${record.repoId}|${record.gitUrl}|${record.branch}`

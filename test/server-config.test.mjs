@@ -37,12 +37,22 @@ function harness(config, verdict = 'allowed-once') {
     approval: {
       request(req) {
         approvals.push(req)
+        if (verdict === 'throw') return Promise.reject(new Error('approval.request() outside an open turn: the approval/asked + approval/decided audit pair must be turn-enclosed'))
         return Promise.resolve(verdict)
       },
     },
   }
   apply(ctx, config)
   return {tools, logs, approvals}
+}
+
+/** 模型发起的调用一定带 agent；页面桥的调用没有 agent（宿主审批无处路由）。 */
+function agentExec() {
+  return {agent: {session: {id: 'test-session', header: {cwd: process.cwd()}}}}
+}
+
+function warningsOf(logs) {
+  return logs.map(line => JSON.parse(line)).filter(event => event.level === 'WARN')
 }
 
 test('code_server reports where the node address came from and whether TLS is verified', async () => {
@@ -68,14 +78,22 @@ test('code_server reports where the node address came from and whether TLS is ve
 test('an insecure node logs one explicit warning instead of failing silently', async () => {
   await withHome(async () => {
     const {logs} = harness({nodeUrl: 'https://self-signed.example:7443'})
-    const warnings = logs.filter(line => JSON.parse(line).level === 'WARN')
-    assert.equal(warnings.length, 1)
-    assert.equal(JSON.parse(warnings[0]).event, 'insecure-transport')
-    assert.match(JSON.parse(warnings[0]).why, /tlsVerify/)
+    const warnings = logs.filter(line => JSON.parse(line).level === 'WARN').map(line => JSON.parse(line))
+    assert.deepEqual(warnings.map(warning => warning.event), ['insecure-transport', 'node-configured'])
+    assert.match(warnings[0].why, /tlsVerify/)
 
     const strict = harness({nodeUrl: 'https://self-signed.example:7443', tlsVerify: true})
-    const strictWarnings = strict.logs.filter(line => JSON.parse(line).level === 'WARN')
-    assert.equal(strictWarnings.length, 0)
+    const strictWarnings = strict.logs.filter(line => JSON.parse(line).level === 'WARN').map(line => JSON.parse(line))
+    assert.deepEqual(strictWarnings.map(warning => warning.event), ['node-configured'])
+  })
+})
+
+test('a remote plaintext node warns, a loopback one does not', async () => {
+  await withHome(async () => {
+    const events = logs => logs.filter(line => JSON.parse(line).level === 'WARN').map(line => JSON.parse(line).event)
+    assert.deepEqual(events(harness({nodeUrl: 'http://search.example:8080', tlsVerify: true}).logs), ['node-configured', 'plaintext-transport'])
+    assert.deepEqual(events(harness({nodeUrl: 'http://127.0.0.1:4319', tlsVerify: true}).logs), ['node-configured'])
+    assert.deepEqual(events(harness({nodeUrl: 'http://localhost:4319', tlsVerify: true}).logs), ['node-configured'])
   })
 })
 
@@ -85,7 +103,7 @@ test('reset clears the saved address after approval and falls back to the config
     const file = join(dir, 'code-search', 'node.json')
     writeFileSync(file, `${JSON.stringify({nodeUrl: 'https://saved.example:7443'})}\n`)
     const {tools, approvals} = harness({nodeUrl: 'https://configured.example:7443'})
-    const reset = JSON.parse(await tools.get('code_server').execute({reset: true}, {}))
+    const reset = JSON.parse(await tools.get('code_server').execute({reset: true}, agentExec()))
     assert.equal(reset.nodeUrl, 'https://configured.example:7443')
     assert.equal(reset.source, 'config')
     assert.equal(existsSync(file), false)
@@ -126,7 +144,7 @@ test('a rejected reset keeps the previous address and file', async () => {
     const file = join(dir, 'code-search', 'node.json')
     writeFileSync(file, `${JSON.stringify({nodeUrl: 'https://saved.example:7443'})}\n`)
     const {tools} = harness({}, 'denied')
-    const result = JSON.parse(await tools.get('code_server').execute({reset: true}, {}))
+    const result = JSON.parse(await tools.get('code_server').execute({reset: true}, agentExec()))
     assert.equal(result.status, 'denied')
     assert.equal(result.nodeUrl, 'https://saved.example:7443')
     assert.equal(existsSync(file), true)
@@ -165,5 +183,62 @@ test('a node with a broken saved file falls back to "unconfigured" instead of fa
     assert.equal(status.nodeUrl, 'https://configured.example:7443')
     assert.equal(status.source, 'config')
     assert.equal(readFileSync(file, 'utf8'), '{"nodeUrl":', '损坏的文件不该被顺手改写或删除')
+  })
+})
+
+// 页面桥调用没有 agent：宿主审批无处路由（dsh-tools 的 serviceAsk 直接判 APPROVAL_UNAVAILABLE，
+// approval.request 在回合外还会抛）。改地址只能由页面自己二次确认，工具侧要能明确区分这两种来源。
+test('a page call (no agent) without confirmed is denied and never asks the host approval', async () => {
+  await withHome(async dir => {
+    mkdirSync(join(dir, 'code-search'), {recursive: true})
+    const file = join(dir, 'code-search', 'node.json')
+    writeFileSync(file, `${JSON.stringify({nodeUrl: 'https://saved.example:7443'})}\n`)
+    const {tools, approvals} = harness({})
+    const result = JSON.parse(await tools.get('code_server').execute({nodeUrl: 'https://other.example:7443'}, {}))
+    assert.equal(result.status, 'denied')
+    assert.equal(result.nodeUrl, 'https://saved.example:7443')
+    assert.match(result.reason, /页面确认/)
+    assert.equal(approvals.length, 0, '没有回合就不该去碰宿主审批')
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).nodeUrl, 'https://saved.example:7443')
+  })
+})
+
+test('a page call with confirmed writes the address and leaves one explicit warning', async () => {
+  await withHome(async dir => {
+    const file = join(dir, 'code-search', 'node.json')
+    const {tools, approvals, logs} = harness({})
+    const result = JSON.parse(await tools.get('code_server').execute({nodeUrl: 'http://127.0.0.1:4319', confirmed: true}, {}))
+    assert.equal(result.nodeUrl, 'http://127.0.0.1:4319')
+    assert.equal(result.source, 'saved')
+    assert.equal(result.status, undefined, '写入成功不是错误回包')
+    assert.equal(approvals.length, 0)
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).nodeUrl, 'http://127.0.0.1:4319')
+    const event = warningsOf(logs).find(item => item.event === 'node-changed-in-page')
+    assert.ok(event, '页面写入必须留一条 WARN')
+    assert.equal(event.nodeUrl, 'http://127.0.0.1:4319')
+    assert.match(event.why, /源码/)
+  })
+})
+
+test('confirmed does not let a model call skip the host approval', async () => {
+  await withHome(async () => {
+    const {tools, approvals} = harness({}, 'denied')
+    const result = JSON.parse(await tools.get('code_server').execute({nodeUrl: 'https://other.example:7443', confirmed: true}, agentExec()))
+    assert.equal(result.status, 'denied')
+    assert.equal(approvals.length, 1, '有 agent 就必须过审批')
+  })
+})
+
+test('an approval that throws outside a turn becomes a readable denial, not UNKNOWN', async () => {
+  await withHome(async () => {
+    const {tools, logs} = harness({}, 'throw')
+    const result = JSON.parse(await tools.get('code_server').execute({nodeUrl: 'https://other.example:7443'}, agentExec()))
+    assert.equal(result.status, 'denied', '回合外审批失败不能让 code_server 回 UNKNOWN error')
+    assert.match(result.reason, /回合/)
+    assert.match(result.next, /确认修改/)
+    assert.equal(result.requestId, undefined)
+    const failure = warningsOf(logs).find(item => item.event === 'node-approval-failed')
+    assert.ok(failure, '审批抛错要留一条 WARN')
+    assert.equal(failure.reason, 'OUTSIDE_TURN')
   })
 })

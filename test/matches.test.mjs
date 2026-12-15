@@ -36,6 +36,6 @@ test('ordering puts one hit from each file first and keeps the rest in source or
 })
 
 test('sync is bounded instead of waiting for a first clone', () => {
-  assert.equal(syncTimeoutMs, 90_000)
-  assert.equal(searchTimeoutMs, 65_000)
+  assert.equal(syncTimeoutMs, 180_000)
+  assert.equal(searchTimeoutMs, 120_000)
 })

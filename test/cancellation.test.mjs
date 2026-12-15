@@ -95,10 +95,10 @@ test('a pending index returns indexing immediately while /sync runs in the backg
   assert.equal(result.status, 'indexing')
   assert.equal(result.syncStarted, true)
   assert.equal(result.retryAfterMs, 60_000)
-  // 同步是有界操作：仍用 90 秒预算，但不再占住本次工具调用。
+  // 同步是有界操作：仍用 180 秒预算，但不再占住本次工具调用。
   assert.equal(calls[1].path, '/sync')
   assert.equal(calls[1].timeoutMs, syncTimeoutMs)
-  assert.ok(syncTimeoutMs <= 120_000)
+  assert.ok(syncTimeoutMs <= 300_000)
   // 后台索引不跟随调用方 signal：取消只结束工具调用，不该打断服务端建索引。
   assert.equal(calls[1].signal, undefined)
   releaseSync({status: 'READY'})
