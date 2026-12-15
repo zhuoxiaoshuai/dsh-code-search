@@ -153,8 +153,8 @@ export class OpenFlow {
 
   /**
    * 打开一个引用：请求窗口由 before/after 决定。
-   * 内容非空、commit 与请求一致是必校验项；节点回显行号窗口时，回显窗口还要落在请求窗口内。
-   * 任一不符就返回 unknown，绝不把可疑内容当固定版本证据；完全不回显的按请求窗口接受（兼容老节点）。
+   * 内容非空、commit 回显且与请求一致是必校验项；节点回显行号窗口时，回显窗口还要落在请求窗口内。
+   * 任一不符就返回 unknown，绝不把可疑内容当固定版本证据；只有行号窗口完全不回显时按请求窗口接受（兼容老节点）。
    */
   async openOne(ref: string, entry: ResultRecord, taskId: string, span: Span, signal?: AbortSignal): Promise<Record<string, unknown>> {
     const startLine = Math.max(1, entry.line - span.before)
@@ -175,7 +175,20 @@ export class OpenFlow {
         next: '重新检索并打开；节点持续无内容时告知用户。',
       }
     }
-    if (typeof data.commit === 'string' && data.commit && data.commit.toLowerCase() !== entry.commit.toLowerCase()) {
+    const echoedCommit = typeof data.commit === 'string' ? data.commit.trim() : ''
+    // 未回显 commit 就无法确认内容属于所请求的固定版本，不能把内容当证据返回。
+    if (!echoedCommit) {
+      return {
+        status: 'unknown',
+        ref,
+        path: entry.path,
+        commit: entry.commit,
+        ...source,
+        why: '节点未回显 commit，无法确认固定版本',
+        next: '重新检索并打开；节点始终不回显 commit 时告知用户升级节点。',
+      }
+    }
+    if (echoedCommit.toLowerCase() !== entry.commit.toLowerCase()) {
       return {
         status: 'unknown',
         ref,

@@ -27,7 +27,7 @@ function harness(overrides = {}, options = {}) {
       return {branches: input.keyword ? branches.filter(item => item.name.includes(input.keyword)) : branches}
     }
     if (path === '/search') return {matches: [{commit: 'b'.repeat(40), path: 'src/pay.ts', line: 3, preview: 'const count = 1'}]}
-    if (path === '/open') return {content: 'const count = 1', startLine: input.startLine, endLine: input.endLine}
+    if (path === '/open') return {content: 'const count = 1', commit: input.commit, startLine: input.startLine, endLine: input.endLine}
     if (path === '/sync') return {status: 'READY'}
     throw new Error(`unexpected ${path}`)
   }
@@ -266,7 +266,7 @@ test('should find a valid hit after more than one window of invalid hits', async
 
 test('should keep the requested window when the node reports invalid line numbers', async () => {
   for (const window of [{startLine: -1, endLine: 0}, {startLine: 1e308, endLine: 1e308}]) {
-    const {tool} = harness({open: () => ({content: 'const count = 1', ...window})})
+    const {tool} = harness({open: () => ({content: 'const count = 1', commit: 'b'.repeat(40), ...window})})
     await confirm(tool)
     const searched = parse(await tool.execute({query: 'count'}, {}))
     const opened = parse(await tool.execute({ref: searched.matches[0].ref}, {}))
@@ -277,7 +277,7 @@ test('should keep the requested window when the node reports invalid line number
 })
 
 test('should accept a node that echoes no window at all, at the requested window', async () => {
-  const {tool} = harness({open: () => ({content: 'const count = 1'})})
+  const {tool} = harness({open: () => ({content: 'const count = 1', commit: 'b'.repeat(40)})})
   await confirm(tool)
   const searched = parse(await tool.execute({query: 'count'}, {}))
   const opened = parse(await tool.execute({ref: searched.matches[0].ref}, {}))
@@ -287,7 +287,7 @@ test('should accept a node that echoes no window at all, at the requested window
 })
 
 test('should accept an echoed window inside the requested range', async () => {
-  const {tool} = harness({open: () => ({content: 'const count = 1', startLine: 1, endLine: 60})})
+  const {tool} = harness({open: () => ({content: 'const count = 1', commit: 'b'.repeat(40), startLine: 1, endLine: 60})})
   await confirm(tool)
   const searched = parse(await tool.execute({query: 'count'}, {}))
   const opened = parse(await tool.execute({ref: searched.matches[0].ref}, {}))
@@ -298,7 +298,7 @@ test('should accept an echoed window inside the requested range', async () => {
 
 test('should reject an echoed window outside the requested range', async () => {
   for (const window of [{startLine: 1_000_000, endLine: 1_000_099}, {startLine: 30, endLine: 129}]) {
-    const {tool} = harness({open: () => ({content: 'const count = 1', ...window})})
+    const {tool} = harness({open: () => ({content: 'const count = 1', commit: 'b'.repeat(40), ...window})})
     await confirm(tool)
     const searched = parse(await tool.execute({query: 'count'}, {}))
     const opened = parse(await tool.execute({ref: searched.matches[0].ref}, {}))
@@ -334,6 +334,39 @@ test('should reject a commit the node did not honor', async () => {
   const opened = parse(await tool.execute({ref: searched.matches[0].ref}, {}))
   assert.equal(opened.status, 'unknown')
   assert.match(opened.why, /commit/)
+})
+
+test('CS-02: content without an echoed commit is not fixed-version evidence', async () => {
+  const {tool} = harness({open: input => ({content: 'const count = 1', startLine: input.startLine, endLine: input.endLine})})
+  await confirm(tool)
+  const searched = parse(await tool.execute({query: 'count'}, {}))
+  const opened = parse(await tool.execute({ref: searched.matches[0].ref}, {}))
+  assert.equal(opened.status, 'unknown', '节点未回显 commit 时不能回 ok')
+  assert.match(opened.why, /未回显 commit/)
+  assert.match(opened.why, /固定版本/)
+  assert.equal('content' in opened, false, '未确认固定版本的内容不得返回正文')
+  assert.equal(opened.commit, 'b'.repeat(40), '回执里的 commit 仍是请求的那个，但不代表内容来自它')
+  assert.match(opened.next, /重新检索/)
+})
+
+test('CS-02: an echoed commit matching the request keeps the content', async () => {
+  const {tool} = harness({open: input => ({content: 'const count = 1', commit: input.commit, startLine: input.startLine, endLine: input.endLine})})
+  await confirm(tool)
+  const searched = parse(await tool.execute({query: 'count'}, {}))
+  const opened = parse(await tool.execute({ref: searched.matches[0].ref}, {}))
+  assert.equal(opened.status, 'ok')
+  assert.equal(opened.content, 'const count = 1')
+  assert.equal(opened.commit, 'b'.repeat(40))
+})
+
+test('CS-02: an echoed commit differing from the request stays unknown', async () => {
+  const {tool} = harness({open: input => ({content: 'const count = 1', commit: 'c'.repeat(40), startLine: input.startLine, endLine: input.endLine})})
+  await confirm(tool)
+  const searched = parse(await tool.execute({query: 'count'}, {}))
+  const opened = parse(await tool.execute({ref: searched.matches[0].ref}, {}))
+  assert.equal(opened.status, 'unknown')
+  assert.match(opened.why, /不一致/)
+  assert.equal('content' in opened, false)
 })
 
 test('should expose the source task when a ref is reused by another task', async () => {

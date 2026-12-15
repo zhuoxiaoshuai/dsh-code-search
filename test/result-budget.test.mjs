@@ -45,6 +45,7 @@ function longWindow(input) {
   const line = offset => `L${input.startLine + offset}-${'x'.repeat(1_000)}`
   return {
     content: Array.from({length: input.endLine - input.startLine + 1}, (_, offset) => line(offset)).join('\n'),
+    commit: input.commit,
     startLine: input.startLine,
     endLine: input.endLine,
   }

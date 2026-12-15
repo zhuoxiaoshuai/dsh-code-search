@@ -18,7 +18,7 @@ function harness(overrides = {}) {
     if (path === '/search') {
       return {matches: Array.from({length: 45}, (_, index) => ({commit, path: `src/f${index}.ts`, line: index + 1, preview: `hit ${index}`}))}
     }
-    if (path === '/open') return {content: `lines ${input.startLine}-${input.endLine}`, startLine: input.startLine, endLine: input.endLine}
+    if (path === '/open') return {content: `lines ${input.startLine}-${input.endLine}`, commit: input.commit, startLine: input.startLine, endLine: input.endLine}
     if (path === '/sync') return {status: 'READY'}
     throw new Error(`unexpected ${path}`)
   }
