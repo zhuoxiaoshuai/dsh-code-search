@@ -36,6 +36,11 @@ export class ResultStore {
     return record ? {...record} : undefined
   }
 
+  /** 节点地址变更后命中引用一律作废：旧 ref 指向旧节点的仓库与提交。 */
+  clear(): void {
+    this.entries.clear()
+  }
+
   size(): number {
     return this.entries.size()
   }

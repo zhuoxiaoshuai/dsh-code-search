@@ -12,7 +12,7 @@ const messages:Record<string,[string,string]> = {
   TLS_FAILED:['TLS 握手或证书校验失败','告知用户证书或地址不匹配；不要重试。'],
   NOT_CONFIGURED:['还没有配置节点地址','让用户提供节点地址后再用 code_server 设置；不要猜地址。'],
   INVALID_NODE:['节点地址格式不合法','让用户确认地址；使用 http/https，去掉账号、密码和查询参数。'],
-  INVALID_RESPONSE:['节点返回的不是预期数据，可能地址、代理或版本不匹配','告知用户核对节点地址；只有用户给出新地址时才用 code_server；不要重试。'],
+  INVALID_RESPONSE:['节点回的响应不可解析：不是 JSON 对象，或缺少预期的数组字段（如 /repos 的 repositories）','可以重试一次；仍不可解析就告知用户核对节点地址、代理与版本，并把 requestId 交给服务端。'],
   UNSUPPORTED_ENCODING:['文件不是 UTF-8 文本，无法展示','换一个文件或告知用户该文件编码不支持；不要重试。'],
   SERVICE_FAULT:['节点已响应，但服务端没有完成这次请求，具体原因需要看服务端日志','把 requestId 交给服务端排查，并告知用户本次请求失败；不要换仓库逐个试，也不要用同一参数重试。'],
   ZOEKT_UNAVAILABLE:['节点的搜索索引服务不可用','告知用户索引服务异常，把 requestId 交给服务端；不要重复同一搜索。'],
@@ -75,7 +75,7 @@ function catalogKey(value:string):string {
 }
 export function diagnostic(error:string,reason:string,stage:string,id?:string,httpStatus?:number):Diagnostic {
   const pair=messages[catalogKey(reason)]||messages[catalogKey(error)]||messages.UNKNOWN
-  return {error:code(error,'INTERNAL_ERROR'),reason:code(reason),stage:stages.has(stage)?stage:'dsh',message:pair[0],suggestion:pair[1],requestId:requestId(id),retryable:['DNS_FAILED','CONNECTION_REFUSED','TIMEOUT','INDEX_PENDING','BUDGET_EXHAUSTED'].includes(reason),...(httpStatus?{httpStatus}: {})}
+  return {error:code(error,'INTERNAL_ERROR'),reason:code(reason),stage:stages.has(stage)?stage:'dsh',message:pair[0],suggestion:pair[1],requestId:requestId(id),retryable:['DNS_FAILED','CONNECTION_REFUSED','TIMEOUT','INDEX_PENDING','BUDGET_EXHAUSTED','INVALID_RESPONSE'].includes(reason),...(httpStatus?{httpStatus}: {})}
 }
 export class DiagnosticError extends Error {
   readonly diagnostic:Diagnostic

@@ -5,7 +5,7 @@
  * Resolver 只关心「确认哪一步、发哪张卡」。
  */
 import type { CatalogCache } from './catalog-cache.ts'
-import { DiagnosticError, throwIfAborted } from './diagnostics.ts'
+import { DiagnosticError, diagnostic, throwIfAborted } from './diagnostics.ts'
 import { readBranchPage, readRepoCandidates, readRepoEntries, type BranchPage } from './protocol.ts'
 import type { RankedRepo, RepoEntry } from './resolve.ts'
 
@@ -25,6 +25,15 @@ const UNRECOVERABLE = new Set([
 
 function isRecoverable(error: unknown): boolean {
   return error instanceof DiagnosticError && !UNRECOVERABLE.has(error.diagnostic.reason)
+}
+
+/**
+ * `/repos` 回了结构以外的东西（`{}`、`{items: []}`、`repositories: '…'` 等）：
+ * 节点有响应但回包不可解析，属传输层不可用。不能抹成空列表——那会变成
+ * 「节点没有配置任何仓库、不要重试」，把管理员指去查 GIT_CONFIG_FILE。
+ */
+function invalidRepoList(): never {
+  throw new DiagnosticError(diagnostic('DEPENDENCY_UNAVAILABLE', 'INVALID_RESPONSE', 'node'))
 }
 
 export class Catalog {
@@ -76,12 +85,18 @@ export class Catalog {
       : load()
   }
 
-  /** 全量仓库列表：回包不可解析时按空列表处理，交给上层给 not_found。 */
+  /** 全量仓库列表：结构合法才返回；不可解析时上报，不抹成空列表。 */
   async list(signal?: AbortSignal): Promise<RepoEntry[]> {
-    const load = async () => readRepoEntries(await this.callNode('/repos', {}, signal)) ?? []
     throwIfAborted(signal)
+    const load = async () => readRepoEntries(await this.callNode('/repos', {}, signal))
     const repos = this.cache ? await this.cache.get('list', load) : await load()
-    return repos ?? []
+    // `undefined` 是「结构不可解析」，`[]` 才是「真的没配置仓库」；两者对外说法不同。
+    return repos ?? invalidRepoList()
+  }
+
+  /** 节点地址变更：`/repos`、`/branches` 的短缓存属于旧节点，必须整体作废。 */
+  reset(): void {
+    this.cache?.clear()
   }
 
   async find(target: {repoId: string; gitUrl: string}, signal?: AbortSignal): Promise<RepoEntry | undefined> {

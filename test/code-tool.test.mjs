@@ -489,6 +489,25 @@ test('should report not_found when the node has no repositories', async () => {
   assert.equal(result.status, 'not_found')
 })
 
+test('an unparseable /repos payload is unavailable instead of an empty node', async () => {
+  // 结构不可解析 ≠ 没配置仓库：前者可以重试并核对地址/版本，后者才是 not_found。
+  for (const payload of [{items: []}, {}, {repositories: 'nope'}]) {
+    const {tool} = harness({repos: () => payload})
+    const result = parse(await tool.execute({}, {}))
+    assert.equal(result.status, 'unavailable', JSON.stringify(payload))
+    assert.match(result.why, /回包|预期/)
+    assert.equal(result.next.includes('GIT_CONFIG_FILE'), false, '不是仓库配置问题，不能指向 GIT_CONFIG_FILE')
+    assert.equal(result.next.includes('不要重试'), false, '回包不可解析允许重试')
+  }
+})
+
+test('a keyword lookup falls through to the full list and still reports unavailable', async () => {
+  const {tool, calls} = harness({repos: () => ({items: []})})
+  const result = parse(await tool.execute({repo: 'pay', query: 'count'}, {}))
+  assert.equal(result.status, 'unavailable')
+  assert.equal(calls.some(call => call.path === '/search'), false)
+})
+
 test('should reuse the confirmed target for a follow-up query', async () => {
   const {tool, calls} = harness()
   const ready = await confirm(tool)

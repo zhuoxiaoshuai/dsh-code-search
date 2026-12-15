@@ -102,6 +102,20 @@ export class CodeTool {
     }
   }
 
+  /**
+   * 节点地址变更后让本地目标状态整体失效：命中 ref、续页令牌、各会话的 ticket
+   * 指针与待确认卡片都属于旧节点。不这么做的话，之后无仓库的检索会沿用旧 ticket，
+   * 或续页时用旧页令牌里的 repoId 现造 ref，拿旧 repoId 打新节点，
+   * 被节点回成 `INVALID_REPOSITORY` 这种伪业务错误。
+   */
+  resetNodeState(): void {
+    this.results.clear()
+    this.pages.clear()
+    this.sessions.clear()
+    this.search.resetNodeState()
+    this.resolver.resetNodeState()
+  }
+
   /** 计数只记状态与失败原因，不落任何检索内容。 */
   private record(json: string, reason?: string): string {
     if (!this.metrics) return json

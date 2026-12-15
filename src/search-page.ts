@@ -71,6 +71,11 @@ export class SearchPageStore {
     return {record, hits, remaining, ...(nextCursor ? {nextCursor} : {}), truncatedByNode: record.truncatedByNode}
   }
 
+  /** 节点地址变更后页令牌整体作废：旧记录里的 repoId 不能带出新 ref。 */
+  clear(): void {
+    this.entries.clear()
+  }
+
   size(): number {
     return this.entries.size()
   }

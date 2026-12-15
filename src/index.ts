@@ -244,11 +244,14 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
             node.clear()
             source = 'none'
           }
+          // 地址变了，旧节点签发的缓存、ticket、待确认卡片与 ref 全部作废，要求重新定位。
+          codeTool.resetNodeState()
           return ok()
         }
         saveNodeAddress({nodeUrl: canonical})
         node.setUrl(canonical)
         source = 'saved'
+        codeTool.resetNodeState()
         return ok()
       } catch (e) {
         const failure = safeError(e, 'code_server')

@@ -71,6 +71,16 @@ export class Resolver {
     return resolveTextStage(this.stages, raw, signal)
   }
 
+  /**
+   * 节点地址变更（换地址 / reset / 清地址）：已签发的 ticket、待确认卡片与
+   * `/repos`、`/branches` 的短缓存都属于旧节点，一律作废，用户必须重新确认仓库。
+   */
+  resetNodeState(): void {
+    this.tickets.clear()
+    this.resolutions.clear()
+    this.stages.catalog.reset()
+  }
+
   private async continue(
     id: string,
     args: Record<string, unknown>,

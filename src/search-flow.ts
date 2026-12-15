@@ -201,6 +201,11 @@ export class SearchFlow {
     return true
   }
 
+  /** 节点地址变更后后台索引记忆作废：旧节点的索引状态对新节点没有意义。 */
+  resetNodeState(): void {
+    this.syncs.clear()
+  }
+
   /**
    * 续读：页令牌不可变，读一次只派生下一页，不会推进共享游标。
    * 返回 undefined 表示令牌过期，文案由调用方决定。

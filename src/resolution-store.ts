@@ -55,6 +55,11 @@ export class ResolutionStore {
     return this.entries.replace(id, next) ? next : undefined
   }
 
+  /** 节点地址变更后待确认卡片全部作废：候选仓库来自旧节点。 */
+  clear(): void {
+    this.entries.clear()
+  }
+
   size(): number {
     return this.entries.size()
   }

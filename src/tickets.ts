@@ -29,6 +29,11 @@ export class TicketStore {
     return record ? {...record} : undefined
   }
 
+  /** 节点地址变更后旧票据一律作废：它们指向旧节点的仓库。 */
+  clear(): void {
+    this.entries.clear()
+  }
+
   size(): number {
     return this.entries.size()
   }

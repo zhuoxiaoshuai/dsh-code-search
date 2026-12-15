@@ -61,6 +61,11 @@ export class TtlMap<V> {
     this.entries.delete(key)
   }
 
+  /** 整体作废：节点地址变更等「基线已换」的场景，条目不能再沿用。 */
+  clear(): void {
+    this.entries.clear()
+  }
+
   size(): number {
     this.prune()
     return this.entries.size

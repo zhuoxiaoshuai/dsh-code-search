@@ -59,6 +59,11 @@ export class CatalogCache {
     return {hit: this.hits, miss: this.misses, size: this.entries.size}
   }
 
+  /** 整体作废：节点地址变更后旧条目的 repoId/gitUrl 在新节点上没有意义。 */
+  clear(): void {
+    this.entries.clear()
+  }
+
   private remember(key: string, value: unknown): void {
     this.trim()
     this.entries.set(key, {value, expiresAt: this.now() + this.ttlMs})
