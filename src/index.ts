@@ -15,7 +15,9 @@ import { Metrics } from './metrics.ts'
 import { optionalTaskId } from './task-id.ts'
 import { canonicalizeNodeUrl } from './gateway-url.ts'
 import { codeCallView, codeMeta, codeResultView } from './presentation.ts'
-import { effectWorksetDeclaration } from './workset.ts'
+import { effectWorksetDeclaration, type WorksetFieldLike } from 'dsh-plugin-kit/host'
+import { ProjectTree } from './workset-field.ts'
+import { registerToolBridge } from './tool-bridge.ts'
 
 declare const __PLUGIN_VERSION__: string
 const PLUGIN_VERSION = typeof __PLUGIN_VERSION__ === 'string' && __PLUGIN_VERSION__ ? __PLUGIN_VERSION__ : 'dev'
@@ -39,12 +41,19 @@ function sessionKeyOf(execution: ToolRunContext): string | undefined {
 }
 
 interface ApprovalLike {
-  request(req: { agent?: unknown; toolName: string; reason: string; signal?: AbortSignal }): Promise<string>
+  request(req: { agent: unknown; toolName: string; reason: string; signal?: AbortSignal }): Promise<string>
 }
+
+/** 审批结论只有「允许一次」能落盘；outside-turn 表示这次调用根本没有回合可挂审批。 */
+type NodeVerdict = 'allowed-once' | 'denied' | 'cancelled' | 'unavailable' | 'outside-turn'
 
 /**
  * 换节点必须人工批准；没有审批方时失败关闭（宁可换不了地址，也不能静默把源码发走）。
  * 地址不变才算「未发生」，所以调用方在拒绝时保持原值。
+ *
+ * 宿主审批要求「处于未结束的对话回合内」，且没有 agent 的调用无处路由（dsh-tools 的
+ * serviceAsk 对无 agent 直接判 APPROVAL_UNAVAILABLE）。页面桥正是这种调用：它必须由
+ * 页面自己二次确认，绝不能把 approval.request 的异常冒到 execute 里变成 UNKNOWN。
  */
 async function approveNodeChange(
   ctx: Context,
@@ -52,22 +61,50 @@ async function approveNodeChange(
   target: string,
   previous: string,
   tls: string,
-): Promise<string> {
+  log: (line: string) => void,
+): Promise<NodeVerdict> {
   const approval = (ctx as { approval?: ApprovalLike }).approval
   if (execution.signal?.aborted) return 'cancelled'
   if (!approval) return 'unavailable'
-  return approval.request({
-    agent: execution.agent,
-    toolName: 'code_server',
-    reason: [
-      'AI 请求更换代码搜索节点。',
-      `当前：${previous || '（尚未配置）'}`,
-      `改为：${target}`,
-      '此后检索的仓库与读出的源码内容都会发往新地址。',
-      `传输校验：${tls === 'verify' ? '校验证书' : '不校验证书'}；明文 http 地址的源码在网络上不加密。`,
-    ].join('\n'),
-    signal: execution.signal,
-  })
+  if (!execution.agent) return 'outside-turn'
+  try {
+    const outcome = await approval.request({
+      agent: execution.agent,
+      toolName: 'code_server',
+      reason: [
+        'AI 请求更换代码搜索节点。',
+        `当前：${previous || '（尚未配置）'}`,
+        `改为：${target}`,
+        '此后检索的仓库与读出的源码内容都会发往新地址。',
+        `传输校验：${tls === 'verify' ? '校验证书' : '不校验证书'}；明文 http 地址的源码在网络上不加密。`,
+      ].join('\n'),
+      signal: execution.signal,
+    })
+    return outcome === 'allowed-once' || outcome === 'denied' || outcome === 'cancelled' ? outcome : 'unavailable'
+  } catch (e) {
+    // 0.3 起回合外调用会直接抛；失败关闭，并把原因留在日志里（否则只能看到一个 requestId）。
+    const message = e instanceof Error ? `${e.name}: ${e.message}` : String(e)
+    const outsideTurn = /open turn/i.test(message)
+    log(JSON.stringify({
+      time: new Date().toISOString(),
+      level: 'WARN',
+      component: 'dsh-code-search',
+      event: 'node-approval-failed',
+      reason: outsideTurn ? 'OUTSIDE_TURN' : 'UNAVAILABLE',
+      why: message,
+    }))
+    return outsideTurn ? 'outside-turn' : 'unavailable'
+  }
+}
+
+/** 明文告警只针对远端：本机演示节点（127.0.0.1 / localhost / ::1）不刷日志。 */
+function isPlaintextRemote(endpoint: string): boolean {
+  let url: URL
+  try { url = new URL(endpoint) } catch { return false }
+  if (url.protocol !== 'http:') return false
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (host === 'localhost' || host === '::1' || host === '0.0.0.0') return false
+  return !host.startsWith('127.')
 }
 
 export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boolean; asyncIndexing?: boolean}): void {
@@ -115,6 +152,27 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
       why: '节点证书未校验；需要校验时在配置里设置 tlsVerify: true。',
     }))
   }
+  if (source === 'config' && node.endpoint()) {
+    // 配置里的地址在启动时就直接生效，没有经过 code_server 那条人工审批。
+    log(JSON.stringify({
+      time: new Date().toISOString(),
+      level: 'WARN',
+      component: 'dsh-code-search',
+      event: 'node-configured',
+      nodeUrl: node.endpoint(),
+      why: '地址来自配置（patch/Config），启动即生效且未经人工审批；此后检索的仓库名与读出的源码都会发往该地址。',
+    }))
+  }
+  if (node.endpoint() && isPlaintextRemote(node.endpoint())) {
+    log(JSON.stringify({
+      time: new Date().toISOString(),
+      level: 'WARN',
+      component: 'dsh-code-search',
+      event: 'plaintext-transport',
+      nodeUrl: node.endpoint(),
+      why: '非环回地址使用明文 http：仓库名与源码在网络上不加密，建议改用 https 或仅用于本机演示节点。',
+    }))
+  }
   // 生产装配才给 /repos、/branches 挂短缓存：同一对话里重复定位不再重打节点。
   const catalog = new CatalogCache()
   const resolver = new Resolver(
@@ -132,12 +190,15 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
     metrics,
     {
       asyncIndexing: config.asyncIndexing !== false,
-      // 后台同步不被 await，不能用执行预算截断它自己的 90 秒。
+      // 后台同步不被 await，不能用执行预算截断它自己的 180 秒。
       backgroundCall: (path, input, timeoutMs, signal) => node.call(path, input, timeoutMs ?? syncTimeoutMs, undefined, signal),
       // 外露失败在这里记一次带 causes 的日志；节点层只抛不报。
       onFailure: (e, operation) => { report(log, e, operation, 'code') },
     },
   )
+  // 工作集字段的取数：独立预算（8 秒），不占 code 的执行预算，也不复用 catalog 缓存，
+  // 这样用户点「刷新」看到的一定是节点当前的分支与下载状态。
+  const projectTree = new ProjectTree((path, input, timeoutMs) => node.call(path, input, timeoutMs))
   const safeError = (e: unknown, operation = 'request', gateway = false) => {
     // 报告只在这里做一次：metrics 与回包共用同一个 Diagnostic（同一 requestId），
     // 不再像 0.7.3 那样先 report 取 reason、再由 safeError 内部 report 一遍。
@@ -185,8 +246,8 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
   }))
   ctx.tools.register(defineTool({
     name: 'code_server',
-    description: '当前代码搜索节点地址。用户问连的是哪个地址或端口时调用，不要猜。不传参数只返回当前 nodeUrl；只有用户明确给出地址时才传入，之后定位、检索和打开都走新地址，重启后保留。更换地址需要用户批准。传 reset:true 清除已保存地址。传 stats:true 查看本进程调用计数。节点自签名证书默认不校验，配置 tlsVerify:true 才校验。',
-    parameters: {nodeUrl: {type: 'string'}, reset: {type: 'boolean'}, stats: {type: 'boolean'}},
+    description: '当前代码搜索节点地址。用户问连的是哪个地址或端口时调用，不要猜。不传参数只返回当前 nodeUrl；只有用户明确给出地址时才传入，之后定位、检索和打开都走新地址，重启后保留。更换地址需要用户批准；页面桥调用要带 confirmed:true（页面里点过「确认修改」）才会写入。传 reset:true 清除已保存地址。传 stats:true 查看本进程调用计数。节点自签名证书默认不校验，配置 tlsVerify:true 才校验。',
+    parameters: {nodeUrl: {type: 'string'}, reset: {type: 'boolean'}, stats: {type: 'boolean'}, confirmed: {type: 'boolean'}},
     // 协作式预算：只做本地读写与审批，不需要长预算。
     timeoutMs: 10_000,
     output: {schema: {type: 'string'}, render: (_a: unknown, v: string) => [{type: 'text', text: v}], presentationMeta: codeMeta},
@@ -221,19 +282,49 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
         const previous = node.endpoint()
         if (!wantsReset && canonical === previous) return ok()
         if (wantsReset && !previous) return ok()
-        const verdict = await approveNodeChange(ctx, execution, wantsReset ? '（清除已保存地址）' : canonical, previous, node.tlsMode())
-        if (verdict !== 'allowed-once') {
+        // 页面桥的调用没有 agent（宿主审批无处路由，approval.request 会直接抛）：
+        // 改地址由页面自己二次确认后带 confirmed:true 落盘，模型调用仍然必须过审批。
+        const pageCall = execution.agent === undefined
+        if (pageCall && args.confirmed !== true) {
           metrics.record('denied')
           return JSON.stringify({
             status: 'denied',
             nodeUrl: previous,
             source: previous ? source : 'none',
-            reason: verdict === 'unavailable'
-              ? '宿主没有可用的审批方，地址未更改。'
-              : verdict === 'cancelled' ? '审批已取消，地址未更改。' : '用户未批准更换节点，地址未更改。',
-            next: '地址保持原值。需要更换时请用户手动确认后再调用。',
+            reason: '这次改地址没有经过页面确认，地址未更改。',
+            next: '在页面里输入地址后点「保存地址」，再点「确认修改」；对话里请让 AI 调用 code_server。',
             pluginVersion: PLUGIN_VERSION,
           })
+        }
+        if (pageCall) {
+          log(JSON.stringify({
+            time: new Date().toISOString(),
+            level: 'WARN',
+            component: 'dsh-code-search',
+            event: 'node-changed-in-page',
+            nodeUrl: wantsReset ? '' : canonical,
+            tlsVerify: node.tlsMode(),
+            why: '用户在页面里二次确认后修改了节点地址；此后检索的仓库与读出的源码都会发往该地址。',
+          }))
+        } else {
+          const verdict = await approveNodeChange(ctx, execution, wantsReset ? '（清除已保存地址）' : canonical, previous, node.tlsMode(), log)
+          if (verdict !== 'allowed-once') {
+            metrics.record('denied')
+            return JSON.stringify({
+              status: 'denied',
+              nodeUrl: previous,
+              source: previous ? source : 'none',
+              reason: verdict === 'outside-turn'
+                ? '这次调用不在对话回合内，宿主无法弹出审批，地址未更改。'
+                : verdict === 'unavailable'
+                  ? '宿主没有可用的审批方，地址未更改。'
+                  : verdict === 'cancelled' ? '审批已取消，地址未更改。' : '用户未批准更换节点，地址未更改。',
+              next: verdict === 'outside-turn'
+                ? '地址保持原值。页面里请点「确认修改」由页面确认后写入；对话里请让 AI 重新发起修改。'
+                : '地址保持原值。需要更换时请用户手动确认后再调用。',
+              pluginVersion: PLUGIN_VERSION,
+            })
+          }
         }
         if (wantsReset) {
           clearNodeAddress()
@@ -277,6 +368,30 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
       }
     },
   }))
+  // 页面桥只挂 web 宿主；headless / CLI 没有 webServer 时保持三个工具的原状。
+  const injectable = ctx as Context & {
+    inject?(services: string[], callback: (ctx: Context) => void): void
+  }
+  if (typeof injectable.inject === 'function') {
+    injectable.inject(['connection', 'webServer'], scoped => {
+      registerToolBridge(scoped)
+    })
+  }
+  // 字段声明里的 options 是函数：工作集打开字段时走 /plugins/workset/field-options 实时取数。
+  // kit 0.3.2 的 WorksetFieldLike 还没有 tree / 动态 options 类型，这里按工作集当前契约
+  // （dsh-workset 0.1.67）做结构兼容；运行时声明原样透传。
+  const fields = [
+    {
+      key: 'projects',
+      label: '项目与分支',
+      type: 'tree-multi-select',
+      description: '第一层是节点上的项目，第二层是分支；「已下载」表示该分支已在检索节点本地镜像里，「未下载」表示节点还没拉到这个分支，首次检索会先触发同步。它不代表索引已经建好。传给 code 的 branch 只取「·」前的分支名。',
+      options: () => projectTree.load(),
+      expose: 'prompt',
+      tools: ['code'],
+      order: 1,
+    },
+  ] as unknown as readonly WorksetFieldLike[]
   effectWorksetDeclaration(ctx, {
     plugin: 'dsh-code-search',
     group: '代码与执行',
@@ -284,48 +399,6 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
     category: '代码检索',
     order: 40,
     tools: ['code'],
-    fields: [
-      {
-        key: 'repo',
-        label: '默认仓库',
-        type: 'text',
-        description: '可填仓库名或 code_alias 里记住的别名。',
-        maxLength: 200,
-        arg: 'repo',
-        tools: ['code'],
-        order: 1,
-      },
-      {
-        key: 'branch',
-        label: '默认分支',
-        type: 'text',
-        description: '只填分支名；留空由插件按仓库解析。',
-        maxLength: 200,
-        arg: 'branch',
-        tools: ['code'],
-        order: 2,
-      },
-      {
-        key: 'query',
-        label: '默认检索式',
-        type: 'text',
-        description: '支持 sym:/file:/正则；留空用自然语言。',
-        maxLength: 500,
-        arg: 'query',
-        tools: ['code'],
-        order: 3,
-      },
-      {
-        key: 'pageSize',
-        label: '候选数量',
-        type: 'number',
-        description: '仓库候选默认 10，分支候选默认 5。',
-        min: 1,
-        max: 50,
-        arg: 'pageSize',
-        tools: ['code'],
-        order: 4,
-      },
-    ],
+    fields,
   }, 'code-search: workset entry')
 }
