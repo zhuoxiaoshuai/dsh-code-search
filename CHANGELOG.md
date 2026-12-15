@@ -18,6 +18,11 @@
 - 审批口头径不变：`allowed-once` 才落盘，`denied` / `cancelled` / `unavailable` 都保持原值。
 - 页面新增披露行：目标地址、会发什么（仓库名与源码）、证书是否校验；非环回的明文 http 仍单独提示。
 - 补 4 条测试：页面缺确认被拒且不碰审批、页面确认后写入并留 WARN、`confirmed` 不能替模型跳过审批、审批抛错回 `denied` 而不是 UNKNOWN。
+
+### 开发工具（`ui/`，不随包发布）
+- 删除演示节点与全部假数据：`ui/fake-node.mjs`、`ui/fixtures.mjs`、`ui/dsh-e2e.json`、`ui/dsh-e2e.mjs`、`ui/selfcheck.mjs`。
+- 控制台只连真实节点：`CODE_SEARCH_NODE` 或页面里填地址后连接；未配置回 `NOT_CONFIGURED`，节点不在回 `CONNECTION_REFUSED`，不再拿虚构仓库兜底。
+- 页面移除「DSH 联调」「自检」「切回演示节点」三个入口，保留概览/仓库/分支/检索/文件/工具六页。
 - `smoke:host` 同步改成覆盖两条来源（页面无确认被拒 → 页面确认写入 → 模型调用过审批 → 页面确认清除），在桌面版 0.3.0-rc.1 的 `dsh-tools@0.3.0-rc.1` 上跑通；`package.check` 的 tarball 清单加入 ADR-0006。
 
 ## 0.9.2 — 2026-12-15

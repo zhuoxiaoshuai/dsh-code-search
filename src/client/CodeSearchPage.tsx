@@ -51,7 +51,7 @@ function asNumber(value: string, fallback: number): number {
   return Number.isFinite(number) ? number : fallback
 }
 
-/** 与宿主一致：非环回的明文 http 要单独提示，本机演示节点不吓人。 */
+/** 与宿主一致：非环回的明文 http 要单独提示，本机节点不吓人。 */
 function plaintextRemote(url: string): boolean {
   let parsed: URL
   try { parsed = new URL(url) } catch { return false }

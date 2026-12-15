@@ -1,7 +1,6 @@
 /**
- * 控制台的运行时：真实 CodeTool + 真实 Resolver，只把节点调用换成
- * 演示 fixtures（或用户指定的实时节点）。会话状态、卡片、分页、打开校验
- * 全部走插件源码，页面看到的就是工具的原始 JSON。
+ * 控制台的运行时：真实 CodeTool + 真实 Resolver + 真实 SearchNode。
+ * 没有演示数据，节点不通就直接把节点的错误原样交给页面。
  */
 import { mkdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -15,8 +14,8 @@ import { Metrics } from '../src/metrics.ts'
 import { loadNodeAddress } from '../src/node-address.ts'
 import { readBranchPage, readRepoList } from '../src/protocol.ts'
 import { hostPath, repoDisplayName } from '../src/rank.ts'
+import { DiagnosticError, diagnostic } from '../src/diagnostics.ts'
 import { Resolver } from '../src/resolver.ts'
-import { createDemoNode } from './fixtures.mjs'
 
 const UI_ROOT = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = dirname(UI_ROOT)
@@ -40,32 +39,31 @@ export function savedNodeUrl() {
   return loadNodeAddress()?.nodeUrl
 }
 
-function demoNodeUrl() {
-  return 'demo://code-search-fixtures'
+function notConfigured() {
+  return new DiagnosticError(diagnostic('NOT_CONFIGURED', 'NOT_CONFIGURED', 'dsh'))
 }
 
-export function createRuntime({mode = 'demo', nodeUrl = '', tlsVerify = false, home = consoleHome} = {}) {
-  const node = new SearchNode(mode === 'live' ? nodeUrl : '', tlsVerify)
+export function createRuntime({nodeUrl = '', tlsVerify = false, home = consoleHome} = {}) {
+  const node = new SearchNode(nodeUrl, tlsVerify)
   if (process.env.DSH_CODE_SEARCH_UI_DEBUG === '1') node.setLogger(line => console.error(line))
   else node.setLogger(() => {})
 
-  const demo = createDemoNode()
   const call = async (path, input, timeoutMs, signal) => {
-    if (mode === 'live') return node.call(path, input, timeoutMs ?? searchTimeoutMs, undefined, signal)
-    return demo.call(path, input)
+    if (!node.endpoint()) throw notConfigured()
+    return node.call(path, input, timeoutMs ?? searchTimeoutMs, undefined, signal)
   }
   const catalogCall = (path, input, signal) => call(path, input, searchTimeoutMs, signal)
   const codeCall = (path, input, timeoutMs, signal) => call(path, input, timeoutMs, signal)
   const catalog = new CatalogCache()
   const resolver = new Resolver(catalogCall, () => listAliases(home), catalog)
   const metrics = new Metrics()
-  const codeTool = new CodeTool(resolver, codeCall, () => (mode === 'live' ? node.endpoint() : demoNodeUrl()), metrics, {
+  const codeTool = new CodeTool(resolver, codeCall, () => node.endpoint(), metrics, {
     asyncIndexing: true,
     backgroundCall: codeCall,
     onFailure: () => {},
   })
   return {
-    mode,
+    mode: 'live',
     home,
     node,
     tlsVerify,
@@ -74,7 +72,7 @@ export function createRuntime({mode = 'demo', nodeUrl = '', tlsVerify = false, h
     resolver,
     metrics,
     codeTool,
-    nodeUrl: mode === 'live' ? node.endpoint() : demoNodeUrl(),
+    nodeUrl: node.endpoint(),
     repoCache: undefined,
   }
 }
@@ -138,9 +136,9 @@ export function runtimeState(runtime) {
   const saved = savedNodeUrl()
   const snapshot = runtime.metrics.snapshot()
   return {
-    mode: runtime.mode,
+    mode: 'live',
     nodeUrl: runtime.nodeUrl,
-    nodeSource: runtime.mode === 'demo' ? 'demo' : 'manual',
+    nodeSource: runtime.nodeUrl ? 'manual' : 'none',
     tlsVerify: runtime.tlsVerify ? 'verify' : 'insecure',
     pluginVersion,
     savedNodeUrl: saved ?? '',

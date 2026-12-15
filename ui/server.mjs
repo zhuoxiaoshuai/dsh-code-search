@@ -1,7 +1,6 @@
 /**
  * 本地预览服务：只监听 127.0.0.1，不写 DSH 配置。
- *
- * 页面上的每次操作都调真实 CodeTool；演示模式和实时模式的区别只有节点调用。
+ * 页面上的每次操作都调真实 CodeTool，节点调用也是真实 HTTP —— 没有演示数据。
  */
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -10,7 +9,6 @@ import { fileURLToPath } from 'node:url'
 import { canonicalizeNodeUrl } from '../src/gateway-url.ts'
 import { describe } from '../src/diagnostics.ts'
 import { optionalTaskId } from '../src/task-id.ts'
-import { runSelfCheck } from './selfcheck.mjs'
 import {
   aliasList, aliasOp, catalogBranches, catalogRepos, createRuntime, pluginVersion, runtimeState, savedNodeUrl,
 } from './runtime.mjs'
@@ -19,7 +17,14 @@ const HERE = fileURLToPath(new URL('.', import.meta.url))
 const PAGE = join(HERE, 'public', 'index.html')
 const BODY_LIMIT = 2 * 1024 * 1024
 
-let runtime = createRuntime({mode: 'demo'})
+function initialUrl() {
+  const env = (process.env.CODE_SEARCH_NODE || '').trim()
+  if (env) return canonicalizeNodeUrl(env)
+  const saved = savedNodeUrl()
+  return saved ? canonicalizeNodeUrl(saved) : ''
+}
+
+let runtime = createRuntime({nodeUrl: initialUrl(), tlsVerify: process.env.CODE_SEARCH_TLS_VERIFY === '1'})
 
 function json(res, status, value) {
   const body = JSON.stringify(value)
@@ -66,17 +71,12 @@ function statePayload() {
 }
 
 function activate(input) {
-  if (input.mode === 'demo') {
-    runtime = createRuntime({mode: 'demo'})
-    return
-  }
   const url = typeof input.nodeUrl === 'string' && input.nodeUrl.trim()
     ? input.nodeUrl.trim()
-    : (savedNodeUrl() ?? '')
+    : (input.useSaved === true ? (savedNodeUrl() ?? '') : '')
   if (!url) throw new Error('NOT_CONFIGURED')
   const canonical = canonicalizeNodeUrl(url)
   runtime = createRuntime({
-    mode: 'live',
     nodeUrl: canonical,
     tlsVerify: input.tlsVerify === true,
   })
@@ -201,20 +201,6 @@ const server = createServer(async (req, res) => {
       json(res, 405, {ok: false, error: {reason: 'METHOD_NOT_ALLOWED', message: '只支持 GET / POST'}})
       return
     }
-    if (req.method === 'POST' && url.pathname === '/api/selfcheck') {
-      const result = await runSelfCheck({home: join(runtime.home, 'selfcheck')})
-      json(res, 200, {ok: true, ...result, pluginVersion})
-      return
-    }
-    if (req.method === 'GET' && url.pathname === '/api/dsh-e2e') {
-      try {
-        const evidence = JSON.parse(readFileSync(join(HERE, 'dsh-e2e.json'), 'utf8'))
-        json(res, 200, {ok: true, evidence})
-      } catch {
-        json(res, 200, {ok: true, evidence: null})
-      }
-      return
-    }
     json(res, 404, {ok: false, error: {reason: 'ROUTE_NOT_FOUND', message: `没有这个接口：${url.pathname}`}})
   } catch (error) {
     fail(res, 200, error)
@@ -235,7 +221,7 @@ function listen(port, attempt = 0) {
   server.listen(port, '127.0.0.1', () => {
     console.log(`dsh-code-search console`)
     console.log(`http://127.0.0.1:${port}`)
-    console.log(`数据源：${runtime.mode === 'demo' ? '演示节点 · 18 个仓库' : runtime.nodeUrl}`)
+    console.log(`节点：${runtime.nodeUrl || '未配置 —— 在「工具」页填地址后连接'}`)
     console.log(`插件版本：${pluginVersion}`)
     const saved = savedNodeUrl()
     if (saved) console.log(`检测到 DSH 已保存地址：${saved}（页面可切换，不会自动连接）`)

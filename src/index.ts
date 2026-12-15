@@ -97,7 +97,7 @@ async function approveNodeChange(
   }
 }
 
-/** 明文告警只针对远端：本机演示节点（127.0.0.1 / localhost / ::1）不刷日志。 */
+/** 明文告警只针对远端：本机节点（127.0.0.1 / localhost / ::1）不刷日志。 */
 function isPlaintextRemote(endpoint: string): boolean {
   let url: URL
   try { url = new URL(endpoint) } catch { return false }
@@ -170,7 +170,7 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
       component: 'dsh-code-search',
       event: 'plaintext-transport',
       nodeUrl: node.endpoint(),
-      why: '非环回地址使用明文 http：仓库名与源码在网络上不加密，建议改用 https 或仅用于本机演示节点。',
+      why: '非环回地址使用明文 http：仓库名与源码在网络上不加密，建议改用 https 或仅用于本机节点。',
     }))
   }
   // 生产装配才给 /repos、/branches 挂短缓存：同一对话里重复定位不再重打节点。

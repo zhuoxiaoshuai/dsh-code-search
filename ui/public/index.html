@@ -510,7 +510,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
     <div class="rail-foot">
       <div class="node-chip">
         <i class="pulse" id="railPulse"></i>
-        <div class="node-chip-text"><b id="railNodeName">演示节点</b><span id="railNodeUrl">demo://fixtures</span></div>
+        <div class="node-chip-text"><b id="railNodeName">未配置节点</b><span id="railNodeUrl">—</span></div>
       </div>
       <div class="rail-meta"><span id="railVersion">v0.7.20</span><span>host-only</span></div>
     </div>
@@ -519,7 +519,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
     <header class="topbar">
       <div class="crumbs"><span id="crumbSection">概览</span><span class="sep">/</span><span class="crumb-target" id="crumbTarget">未定目标</span></div>
       <div class="top-actions">
-        <span class="node-state"><i class="pulse" id="topPulse"></i><span id="topNode">演示节点</span></span>
+        <span class="node-state"><i class="pulse" id="topPulse"></i><span id="topNode">未配置节点</span></span>
         <button class="btn btn-quiet" type="button" data-act="go" data-view="tools">节点与别名</button>
         <button class="btn" type="button" data-act="open-logs">回包日志 <span class="count" id="logCount">0</span></button>
       </div>
@@ -586,8 +586,6 @@ const NAV = [
   {view:'search',label:'检索',icon:'search'},
   {view:'open',label:'文件',icon:'file'},
   {view:'tools',label:'工具',icon:'tools'},
-  {view:'dsh',label:'DSH 联调',icon:'terminal'},
-  {view:'contract',label:'自检',icon:'check'},
 ]
 const state = {
   view:'overview',
@@ -630,16 +628,6 @@ const state = {
   aliasBranchDraft:'',
   nodeDraft:'',
   tlsDraft:false,
-  selfcheck:null,
-  selfcheckLoading:false,
-  selfcheckError:null,
-  dsh:null,
-  dshLoading:false,
-  dshLoaded:false,
-  dshError:null,
-  findings:null,
-  payloadDraft:'',
-  drill:'',
   logs:[],
   logsOpen:false,
   busy:false,
@@ -724,7 +712,7 @@ async function refreshState(){
   const data=await api('/api/state')
   state.node=data.state
   state.tlsDraft=data.state.tlsVerify==='verify'
-  if(!state.nodeDraft) state.nodeDraft=data.state.nodeUrl.startsWith('demo:')?'':data.state.nodeUrl
+  if(!state.nodeDraft) state.nodeDraft=data.state.nodeUrl || ''
   updateShell()
 }
 async function loadRepos(refresh=false){
@@ -757,17 +745,15 @@ async function loadAliases(){
 }
 function updateShell(){
   const node=state.node
-  const demo=!node || node.mode==='demo'
-  const label=demo?'演示节点':'实时节点'
-  const url=node?.nodeUrl || 'demo://fixtures'
-  const pulseClass=demo?'pulse':'pulse'
+  const label=node?.nodeUrl?'实时节点':'未配置节点'
+  const url=node?.nodeUrl || '未配置'
   $('#railNodeName').textContent=label
   $('#railNodeUrl').textContent=url
   $('#topNode').textContent=label
-  $('#railPulse').className=pulseClass
-  $('#topPulse').className=pulseClass
+  $('#railPulse').className='pulse'
+  $('#topPulse').className='pulse'
   $('#railVersion').textContent='v'+(node?.pluginVersion || '0.7.20')
-  $('#crumbSection').textContent=({overview:'概览',repos:'仓库',branches:'分支',search:'检索',open:'文件',tools:'工具',dsh:'DSH 联调',contract:'自检'})[state.view] || '工作台'
+  $('#crumbSection').textContent=({overview:'概览',repos:'仓库',branches:'分支',search:'检索',open:'文件',tools:'工具'})[state.view] || '工作台'
   $('#crumbTarget').innerHTML=state.target ? `<em>${esc(state.target.repo)}</em> / ${esc(state.target.branch)}` : '未定目标'
   $('#logCount').textContent=String(state.logs.length)
   const navCounts={repoTotal:state.repoTotal,branchTotal:state.branchTotal}
@@ -782,7 +768,7 @@ function updateShell(){
   if(state.logsOpen) renderDrawer()
 }
 function renderCurrent(){
-  const views={overview:renderOverview,repos:renderRepos,branches:renderBranches,search:renderSearch,open:renderOpen,tools:renderTools,dsh:renderDsh,contract:renderContract}
+  const views={overview:renderOverview,repos:renderRepos,branches:renderBranches,search:renderSearch,open:renderOpen,tools:renderTools}
   $('#content').innerHTML=(views[state.view]||renderOverview)()
   updateShell()
 }
@@ -790,7 +776,6 @@ function go(view){
   state.view=view
   if(view==='branches' && state.selectedRepo && !state.branches && !state.branchLoading) loadBranches(state.selectedRepo)
   if(view==='tools' && !state.aliasLoaded) loadAliases().then(()=>{state.aliasLoaded=true;renderCurrent()})
-  if(view==='dsh' && !state.dshLoaded && !state.dshLoading) loadDsh()
   renderCurrent()
   $('#content').scrollTop=0
 }
@@ -803,21 +788,16 @@ function renderOverview(){
   const statuses=metrics.status || {}
   const totalCalls=Number(metrics.calls||0)
   const lastStatus=state.logs[0]?.json?.status
-  const checks=state.selfcheck
-  const pass=checks?checks.passed:0
-  const total=checks?checks.total:0
-  const pct=total?Math.round(pass/total*100):0
   const recent=state.logs.slice(0,5)
   return `<div class="wrap">
     <div class="hero">
       <div class="hero-copy">
         <p class="kicker">LOCAL WORKBENCH</p>
         <h1>代码搜索工作台</h1>
-        <p class="lede">仓库、分支、命中与打开都在这一页走完。每次点击都会落到插件的真实回包，页面不替它编结果。演示数据是虚构的，接口形状是真的。</p>
+        <p class="lede">仓库、分支、命中与打开都在这一页走完。每次点击都会落到插件的真实回包，页面不替它编结果。</p>
         <div class="hero-actions">
           <button class="btn btn-primary" type="button" data-act="go" data-view="repos">${ICONS.repo} 浏览仓库</button>
           <button class="btn" type="button" data-act="go" data-view="search">${ICONS.search} 直接检索</button>
-          <button class="btn btn-quiet" type="button" data-act="go" data-view="contract">${ICONS.check} 跑接口自检</button>
         </div>
       </div>
       <div class="hero-aside">
@@ -830,8 +810,8 @@ function renderOverview(){
         </div>
         <div class="node-block">
           <div class="micro">node</div>
-          <div class="node-line"><i class="pulse"></i><span class="node-url">${esc(node?.nodeUrl || 'demo://fixtures')}</span></div>
-          <div class="node-sub"><span>${node?.mode==='live'?'实时':'演示'} · TLS ${node?.tlsVerify==='verify'?'校验':'不校验'}</span><span>v${esc(node?.pluginVersion || '0.7.20')}</span></div>
+          <div class="node-line"><i class="pulse"></i><span class="node-url">${esc(node?.nodeUrl || '未配置节点')}</span></div>
+          <div class="node-sub"><span>${node?.nodeUrl?'实时':'未配置'} · TLS ${node?.tlsVerify==='verify'?'校验':'不校验'}</span><span>v${esc(node?.pluginVersion || '0.7.20')}</span></div>
           ${sparkline()}
         </div>
       </div>
@@ -842,20 +822,12 @@ function renderOverview(){
       <div class="metric"><div class="metric-label">本进程调用</div><div class="metric-num">${num(totalCalls)}</div><div class="metric-note">成功与失败都在计数</div></div>
       <div class="metric"><div class="metric-label">本页最近回包</div><div class="metric-num small">${lastStatus?esc(statusOf(lastStatus).label):'还没有调用'}</div><div class="metric-note">${state.logs[0]?`${state.logs[0].ms}ms · ${fmtTime(state.logs[0].at)}`:'跑一次检索后出现'}</div></div>
     </div>
-    ${state.dsh?.calls?.length?`<div class="e2e-strip"><span><i></i>DSH 宿主已跑通 <b>${state.dsh.calls.length} 次</b>真实 AI 工具调用，模型、宿主、回包都在链路里</span><button class="link" type="button" data-act="go" data-view="dsh">查看证据</button></div>`:''}
-    <div class="overview-grid">
-      <section class="panel">
-        <div class="panel-head"><h2>最近调用</h2><button class="link" type="button" data-act="open-logs">全部回包</button></div>
-        <div class="call-list">${recent.length?recent.map(item=>`<button class="call-row" type="button" data-act="open-log" data-log="${item.id}">
-          <span class="call-time">${fmtTime(item.at)}</span><span class="call-args">${esc(argsSummary(item.args))}</span><span>${statusPill(item.json?.status)}</span><span class="call-ms">${item.ms}ms</span>
-        </button>`).join(''):`<div class="empty-line">还没有调用。点「浏览仓库」或「直接检索」开始。</div>`}</div>
-      </section>
-      <section class="panel contract-mini">
-        <div class="panel-head"><h2>契约自检</h2><button class="link" type="button" data-act="go" data-view="contract">打开清单</button></div>
-        <div class="ring-row"><div class="ring" style="--pct:${pct}%"><div class="ring-inner">${checks?`${pass}/${total}`:'—'}</div></div><div class="ring-copy"><b>${checks?(checks.ok?'全部通过':'有检查失败'):'还没有跑过'}</b><span>${checks?`${checks.durationMs}ms · v${esc(checks.pluginVersion||'')}`:'跑真实 CodeTool，覆盖 13 个状态边界'}</span></div></div>
-        <button class="btn" type="button" data-act="run-check">${state.selfcheckLoading?'运行中…':'运行自检'}</button>
-      </section>
-    </div>
+    <section class="panel">
+      <div class="panel-head"><h2>最近调用</h2><button class="link" type="button" data-act="open-logs">全部回包</button></div>
+      <div class="call-list">${recent.length?recent.map(item=>`<button class="call-row" type="button" data-act="open-log" data-log="${item.id}">
+        <span class="call-time">${fmtTime(item.at)}</span><span class="call-args">${esc(argsSummary(item.args))}</span><span>${statusPill(item.json?.status)}</span><span class="call-ms">${item.ms}ms</span>
+      </button>`).join(''):`<div class="empty-line">还没有调用。点「浏览仓库」或「直接检索」开始。</div>`}</div>
+    </section>
     ${statusDistribution(metrics.status||{}, totalCalls)}
   </div>`
 }
@@ -1078,7 +1050,7 @@ function renderTools(){
         <h2>code_server</h2><div class="sub">当前节点与进程计数。真实 DSH 里换地址还要过宿主审批。</div>
         <dl class="kv">
           <dt>地址</dt><dd>${esc(node?.nodeUrl || '—')}</dd>
-          <dt>来源</dt><dd class="plain">${node?.mode==='demo'?'演示节点（不连接网络）':'手动 / 已保存地址'}</dd>
+          <dt>来源</dt><dd class="plain">${node?.nodeUrl?'手动 / 已保存地址':'未配置'}</dd>
           <dt>证书</dt><dd>${node?.tlsVerify==='verify'?'校验':'不校验（默认，兼容自签名）'}</dd>
           <dt>插件版本</dt><dd>v${esc(node?.pluginVersion || '0.7.20')}</dd>
         </dl>
@@ -1092,8 +1064,8 @@ function renderTools(){
           <div class="micro">切换数据源</div>
           <label class="field" style="margin-top:7px">${ICONS.terminal}<input id="nodeUrlInput" value="${esc(state.nodeDraft)}" placeholder="https://search.example:7443" aria-label="节点地址"></label>
           <select id="tlsSelect" aria-label="证书校验"><option value="insecure" ${!state.tlsDraft?'selected':''}>TLS 不校验（默认）</option><option value="verify" ${state.tlsDraft?'selected':''}>TLS 校验证书</option></select>
-          <div class="form-actions"><button class="btn btn-primary" type="button" data-act="node-connect">${node?.mode==='live'?'重新连接':'连接实时节点'}</button>${state.node?.savedNodeUrl?`<button class="btn" type="button" data-act="node-saved">用 DSH 已保存地址</button>`:''}<button class="btn" type="button" data-act="node-demo">切回演示节点</button></div>
-          ${state.node?.savedNodeUrl?`<div class="warn-note">检测到 DSH 已保存地址：<span class="mono">${esc(state.node.savedNodeUrl)}</span></div>`:'<div class="warn-note">没有检测到 DSH 保存的 node.json；演示节点开箱可用。</div>'}
+          <div class="form-actions"><button class="btn btn-primary" type="button" data-act="node-connect">${node?.nodeUrl?'重新连接':'连接节点'}</button>${state.node?.savedNodeUrl?`<button class="btn" type="button" data-act="node-saved">用 DSH 已保存地址</button>`:''}</div>
+          ${state.node?.savedNodeUrl?`<div class="warn-note">检测到 DSH 已保存地址：<span class="mono">${esc(state.node.savedNodeUrl)}</span></div>`:'<div class="warn-note">没有检测到 DSH 保存的 node.json；在上面填节点地址后连接。</div>'}
         </div>
       </section>
       <section class="panel-box">
@@ -1163,192 +1135,6 @@ function fmtStamp(raw){
 function compactJson(value){
   try{const text=JSON.stringify(value);return !text?'{}':(text.length>160?text.slice(0,160)+'…':text)}catch{return String(value)}
 }
-function dshStatus(call){
-  if(call.status==='ok'&&call.tool!=='code') return {label:'成功',tone:'ok'}
-  if(call.status==='ok') return {label:'已打开',tone:'ok'}
-  return statusOf(call.status)
-}
-function dshResultLine(call){
-  const r=call.result||{}
-  if(call.tool==='code_server') return `${r.nodeUrl||'—'} · v${r.pluginVersion||'—'}`
-  if(call.tool==='code_alias'){const n=(r.aliases||[]).length;return `别名 ${n} 个${r.skipped?` · 跳过 ${r.skipped}`:''}`}
-  if(r.status==='ok'&&r.ref) return `${r.path} · ${r.startLine}-${r.endLine} 行`
-  if(r.status==='need_repo') return `仓库 ${r.total??'—'} 个 · 待选`
-  if(r.status==='need_branch'){const n=r.ask?.options?.length;return `分支 ${n??'—'} 个候选 · 待选`}
-  if(r.status==='ready'&&Array.isArray(r.matches)) return `${r.matches.length} 条命中${r.more?' · 有下一页':''}`
-  if(r.status==='ready'){const repo=r.repo?.name||r.repo||'';const branch=r.branch?.name||r.branch||'';return `目标 ${repo||'—'}${branch?' / '+branch:''} 已确认`}
-  return r.why||r.message||r.next||statusOf(r.status).label
-}
-async function loadDsh(){
-  state.dshLoading=true;state.dshError=null;renderCurrent()
-  try{
-    const data=await api('/api/dsh-e2e')
-    state.dsh=data.evidence||null
-    state.dshLoaded=true
-  }catch(error){state.dshError=error}
-  finally{state.dshLoading=false;renderCurrent()}
-}
-function renderDsh(){
-  const ev=state.dsh
-  const calls=ev?.calls||[]
-  const tools=[...new Set(calls.map(call=>call.tool))]
-  if(!ev){
-    return `<div class="wrap">
-      ${head('HOST E2E','DSH 联调','这里放 DSH 宿主收到的真实 tool_call，而不是页面直连。',`<button class="btn" type="button" data-act="reload-dsh">${ICONS.refresh} 重新读取</button>`)}
-      ${state.dshError?`<div class="banner bad"><span class="banner-ico">${ICONS.warning}</span><div><div class="banner-title">证据没有读到</div><div class="banner-body">${esc(state.dshError.message)}</div></div></div>`:''}
-      <div class="empty"><div class="empty-ico">${ICONS.terminal}</div><b>还没有 DSH 联调记录</b><p>先在隔离 profile 里跑一轮真实模型调用，结果写到 ui/dsh-e2e.json，再回来刷新。</p><pre class="e2e-code">node ui/fake-node.mjs
-
-$env:FINNO_API_KEY = '&lt;模型密钥&gt;'
-dsh --profile code-search-e2e --json '&lt;联调提示词&gt;'</pre></div>
-    </div>`
-  }
-  const usage=ev.usage
-  return `<div class="wrap">
-    ${head('HOST E2E','DSH 联调','模型在 DSH 里按工具协议发出请求，宿主执行 code_server、code_alias、code，再把回包交回模型。下面按发生顺序保留每一次调用。',`<button class="btn" type="button" data-act="reload-dsh">${ICONS.refresh} 重新读取</button>`)}
-    <div class="e2e-hero">
-      <div>
-        <div class="e2e-tag"><i></i>REAL TOOL CALLS · NOT PAGE MOCK</div>
-        <h2>${calls.length} 次工具调用，全部有 DSH 回包</h2>
-        <p class="e2e-lede">这是 ${esc(ev.profile)} profile 的一轮真实会话：模型先查节点，再列别名，然后从仓库卡片选到分支，检索到一条命中，按 ref 打开文件。页面前面的自检走的是 CodeTool 直调；这一段走的是 DSH 的工具注册与 Agent 调用层。</p>
-        <div class="e2e-facts">
-          <span class="e2e-fact">${tools.length} 个工具</span>
-          <span class="e2e-fact">${esc(ev.model)}</span>
-          <span class="e2e-fact">${esc(ev.nodeUrl)}</span>
-          <span class="e2e-fact">${usage?`${num(usage.totalTokens)} tokens`:'一轮完成'}</span>
-        </div>
-      </div>
-      <div class="e2e-side"><b>${esc(fmtStamp(ev.generatedAt))}</b>${esc(ev.sessionId||'session —')}<br>${usage?`in ${num(usage.inputTokens)} · out ${num(usage.outputTokens)}`:''}</div>
-    </div>
-    <div class="e2e-note"><b>这页验证什么</b><p>验证 DSH 宿主确实把三个工具暴露给了模型，模型也确实按回包一步步调用了它们。插件本身是 host-only：它注册的是工具，不是 DSH 客户端页面；这张控制台留在外部，不冒充 DSH 内置 UI。</p></div>
-    <section class="e2e-list" aria-label="DSH tool calls">
-      ${calls.map((call,index)=>{
-        const st=dshStatus(call)
-        return `<details class="e2e-call">
-          <summary>
-            <span class="e2e-num">${String(index+1).padStart(2,'0')}</span>
-            <span class="e2e-tool">${esc(call.tool)}</span>
-            <span class="e2e-args">${esc(compactJson(call.input))}</span>
-            <span class="e2e-preview"><span class="status ${st.tone}"><i></i>${esc(st.label)}</span> · ${esc(dshResultLine(call))}</span>
-            <span class="check-caret">${ICONS.caret}</span>
-          </summary>
-          <div class="e2e-body"><div class="json-grid">
-            <div class="json-block"><div class="json-label"><span>request</span><span>tool input</span></div><pre>${esc(jsonText(call.input))}</pre></div>
-            <div class="json-block"><div class="json-label"><span>response</span><span>DSH tool result</span></div><pre>${esc(jsonText(call.result))}</pre></div>
-          </div></div>
-        </details>`
-      }).join('')}
-    </section>
-    ${ev.final?`<div class="e2e-final"><div class="micro">模型最终回答</div><blockquote>${esc(ev.final)}</blockquote></div>`:''}
-    <section class="e2e-repro"><h2>复现这一轮</h2><p>测试 profile 在 %USERPROFILE%\\.dsh\\profiles\\code-search-e2e；密钥只从进程环境读取，不写进 profile，也不进页面。</p><pre class="e2e-code">node ui/fake-node.mjs
-
-# 另一个终端
-$env:FINNO_API_KEY = '&lt;模型密钥&gt;'
-dsh --profile code-search-e2e --json '&lt;联调提示词&gt;' *> "$env:TEMP\\dsh-e2e.jsonl"
-node ui/dsh-e2e.mjs "$env:TEMP\\dsh-e2e.jsonl"</pre></section>
-  </div>`
-}
-function renderContract(){
-  const result=state.selfcheck
-  const pass=result?result.passed:0
-  const total=result?result.total:0
-  const pct=total?Math.round(pass/total*100):0
-  return `<div class="wrap">
-    ${head('','接口自检','把 code 的定位、检索、续页、打开和边界参数跑一遍。每条检查都留了请求与回包。',`<button class="btn btn-primary" type="button" data-act="run-check">${state.selfcheckLoading?'运行中…':'运行自检'}</button>`)}
-    <div class="summary">
-      <div class="ring" style="--pct:${pct}%"><div class="ring-inner">${result?`${pass}/${total}`:'—'}</div></div>
-      <div class="summary-copy"><b>${result?(result.ok?'全部通过':'有检查失败，展开看回包'):'还没有运行'}</b><span>${result?`${result.durationMs}ms · ${result.calls.length} 次真实调用 · 演示节点`:'自检使用独立的演示节点与会话，不污染当前目标。'}</span></div>
-      <div class="summary-meta">${result?`plugin v${esc(result.pluginVersion)}<br>${fmtTime(Date.now())} 运行`:'13 个状态 · 14 个参数'}</div>
-    </div>
-    ${state.selfcheckError?`<div class="banner bad"><span class="banner-ico">${ICONS.warning}</span><div><div class="banner-title">自检没有跑完</div><div class="banner-body">${esc(state.selfcheckError.message)}</div></div></div>`:''}
-    ${result?groupChecks(result.checks):''}
-    ${renderPaste()}
-    ${renderDrill()}
-  </div>`
-}
-function groupChecks(checks){
-  const groups=[]
-  for(const check of checks){const group=groups.find(item=>item.name===check.group);if(group) group.items.push(check);else groups.push({name:check.group,items:[check]})}
-  return groups.map(group=>`<section class="check-group"><div class="check-group-head"><h2>${esc(group.name)}</h2><span>${group.items.filter(item=>item.pass).length}/${group.items.length} 通过</span></div>
-    ${group.items.map(check=>`<details class="check"><summary><span class="check-icon ${check.pass?'pass':'fail'}">${check.pass?ICONS.check:ICONS.x}</span><span class="check-name">${esc(check.name)}</span><span class="check-ms">${check.ms}ms</span><span class="check-caret">${ICONS.caret}</span></summary>
-      <div class="check-body"><p>${esc(check.detail)}</p><div class="json-grid"><div class="json-block"><div class="json-label"><span>request</span><span>code args</span></div><pre>${esc(jsonText(check.request))}</pre></div><div class="json-block"><div class="json-label"><span>response</span><span>JSON</span></div><pre>${esc(jsonText(check.response))}</pre></div></div></div>
-    </details>`).join('')}
-  </section>`).join('')
-}
-function renderPaste(){
-  return `<section class="paste"><h2>粘贴回包检查</h2><p>从 DSH 里复制一段 code 的真实回包，粘进来检查字段与预算。适合验证 live 节点，或排查某个状态为什么长这样。</p>
-    <textarea id="payloadInput" placeholder='{"status":"ready","total":8,"matches":[{"ref":"f_...","path":"src/x.ts","line":12,"commit":"..."}]}'>${esc(state.payloadDraft)}</textarea>
-    <div class="paste-actions"><button class="btn" type="button" data-act="inspect">检查这段回包</button>${state.findings?`<span class="toolbar-note">${state.findings.filter(item=>item.ok).length}/${state.findings.length} 项通过</span>`:''}</div>
-    ${state.findings?`<div class="findings">${state.findings.map(item=>`<div class="finding"><span class="${item.ok?'ok':'bad'}">${item.ok?ICONS.check:ICONS.x}</span><span>${esc(item.label)}</span><span class="f-detail">${esc(item.detail||'')}</span></div>`).join('')}</div>`:''}
-  </section>`
-}
-function renderDrill(){
-  return `<section class="drill"><h2>状态演练</h2><p>十三种回包的界面形态。点一个状态，看页面会怎样告知用户、下一步给什么。</p>
-    <div class="drill-btns">${STATUS_ORDER.map(key=>`<button class="drill-btn ${state.drill===key?'active':''}" type="button" data-act="drill" data-status="${key}">${key}</button>`).join('')}</div>
-    ${state.drill?`<div class="drill-preview">${statusPill(state.drill)}<div class="banner-body" style="margin-top:9px">${esc(DRILL[state.drill].body)}</div><div class="banner-next">${esc(DRILL[state.drill].next)}</div></div>`:''}
-  </section>`
-}
-const DRILL = {
-  ready:{body:'目标已确认，announce 可以直接播报。',next:'要检索时在 code 里传 query。'},
-  ok:{body:'内容非空，commit 与请求一致，窗口落在请求范围内。',next:'可以直接引用；换行窗用 before / after 再打开。'},
-  indexing:{body:'分支索引还没就绪，插件已在后台触发 /sync。',next:'等 60 秒后用同一参数再查一次，不要立刻重复调用。'},
-  need_repo:{body:'仓库还没确认。卡片给出 1–50 个候选，带 reason 和 recommended。',next:'用 ask.options[].value 传 optionValue；新目标拆成 repo / branch 重传。'},
-  need_branch:{body:'仓库已确认，分支还没确认。卡片只展示建议窗口。',next:'回答卡片，或传 branch；候选外分支会再确认一次。'},
-  unknown:{body:'没有可用命中，或打开内容无法作为固定版本证据。',next:'扩大检索范围或重新定位；不要把 unknown 当作“没有命中”。'},
-  invalid:{body:'参数类型或取值不对，回包带 field / expected / received。',next:'按字段改对再重试，不要原样重放。'},
-  expired:{body:'卡片、ref 或续页令牌已经过期。',next:'重新定位或重新检索，拿新的令牌。'},
-  not_found:{body:'节点没有配置任何仓库。',next:'让管理员检查节点仓库配置；不要自己猜仓库。'},
-  denied:{body:'宿主没有批准地址变更，原地址未变。',next:'地址保持原值；需要更换时让用户手动确认。'},
-  unavailable:{body:'传输层失败或节点不可达，页面会显示 nodeUrl。',next:'检查 VPN / DNS / TLS；只有这一类允许走 dsh_hub_code_search。'},
-  error:{body:'节点有响应但失败，或者预算耗尽。',next:'保留 requestId，缩小范围；不要换仓库逐个试。'},
-  aborted:{body:'调用被取消，插件没有完成这次请求。',next:'不要自动重试；用户要求继续时再发起。'},
-}
-function inspectPayload(payload){
-  const findings=[]
-  const add=(ok,label,detail='')=>findings.push({ok,label,detail:String(detail)})
-  if(!payload || typeof payload!=='object' || Array.isArray(payload)){return [{ok:false,label:'回包是 JSON 对象',detail:typeof payload}]}
-  if(typeof payload.status!=='string') add(false,'含 status 字段','缺少')
-  else add(STATUS[payload.status]!==undefined,'status 属于 13 个状态词',payload.status)
-  if(payload.taskId!==undefined) add(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(payload.taskId),'taskId 格式合法',payload.taskId)
-  if(payload.resolutionId!==undefined) add(/^r_[0-9a-f]{12}$/.test(payload.resolutionId),'resolutionId 为 r_ + 12 位十六进制',payload.resolutionId)
-  if(payload.cursor!==undefined) add(/^q_[0-9a-f]{8}$/.test(payload.cursor),'cursor 为 q_ + 8 位十六进制',payload.cursor)
-  if(payload.more?.cursor!==undefined) add(/^q_[0-9a-f]{8}$/.test(payload.more.cursor),'more.cursor 格式合法',payload.more.cursor)
-  if(payload.ask?.options!==undefined){
-    add(Array.isArray(payload.ask.options),'ask.options 是数组',typeof payload.ask.options)
-    if(Array.isArray(payload.ask.options)){
-      add(payload.ask.options.length>0,'ask.options 非空',`${payload.ask.options.length} 个`)
-      add(payload.ask.options.length<=50,'ask.options 不超过 50 个',payload.ask.options.length)
-      add(payload.ask.options.every(item=>typeof item.value==='string'),'每个选项都有 value','')
-    }
-  }
-  if(payload.matches!==undefined){
-    add(Array.isArray(payload.matches),'matches 是数组',typeof payload.matches)
-    if(Array.isArray(payload.matches)){
-      add(payload.matches.length<=20,'命中窗口不超过 20 条',payload.matches.length)
-      add(payload.matches.every(item=>/^f_[0-9a-f]{8}$/.test(item.ref||'')),'每个命中都有合法 ref','')
-      add(payload.matches.every(item=>/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(item.commit||'')),'每个命中都有完整 commit','')
-      add(payload.matches.every(item=>Number.isSafeInteger(item.line)&&item.line>=1),'每个命中都有正行号','')
-      add(payload.matches.every(item=>typeof item.preview==='string'&&item.preview.length<=242),'preview 不超过 240 字符','')
-    }
-  }
-  if(payload.ref!==undefined) add(/^f_[0-9a-f]{8}$/.test(payload.ref),'ref 格式合法',payload.ref)
-  if(payload.commit!==undefined) add(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(payload.commit),'commit 是完整哈希',payload.commit)
-  if(payload.startLine!==undefined||payload.endLine!==undefined){
-    add(Number.isSafeInteger(payload.startLine)&&Number.isSafeInteger(payload.endLine),'行号窗口是整数',`${payload.startLine}–${payload.endLine}`)
-    add(payload.endLine>=payload.startLine,'行号窗口不倒置','')
-    add(payload.endLine-payload.startLine+1<=300,'行号窗口不超过 300 行',payload.endLine-payload.startLine+1)
-  }
-  if(payload.contentChars!==undefined){
-    add(Number.isInteger(payload.contentChars)&&payload.contentChars<=12000,'contentChars 不超过 12,000',payload.contentChars)
-    if(typeof payload.content==='string') add(payload.content.length===payload.contentChars,'contentChars 与 content 长度一致',`${payload.content.length}/${payload.contentChars}`)
-  }
-  if(payload.results!==undefined){
-    add(Array.isArray(payload.results),'results 是数组',typeof payload.results)
-    if(Array.isArray(payload.results)) add(payload.results.length<=3,'批量结果不超过 3 条',payload.results.length)
-  }
-  return findings
-}
-function openLogs(){state.logsOpen=true;$('#drawer').classList.add('open');$('#scrim').classList.add('open');renderDrawer()}
-function closeLogs(){state.logsOpen=false;$('#drawer').classList.remove('open');$('#scrim').classList.remove('open')}
 function renderDrawer(){
   const body=$('#drawerBody')
   if(!state.logs.length){body.innerHTML=`<div class="empty-line" style="margin-top:14px">还没有调用。页面上的每次 code 调用都会留在这里。</div>`;return}
@@ -1444,14 +1230,6 @@ async function batchOpen(){
   }catch(error){toast(error.message,true)}
   finally{state.batchLoading=false;renderCurrent()}
 }
-async function runSelfCheck(){
-  state.selfcheckLoading=true;state.selfcheckError=null;renderCurrent()
-  try{
-    const data=await api('/api/selfcheck',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
-    state.selfcheck=data
-  }catch(error){state.selfcheckError=error}
-  finally{state.selfcheckLoading=false;renderCurrent()}
-}
 async function addAlias(replace=false){
   const name=$('#aliasName')?.value?.trim()||''
   const repoId=$('#aliasRepo')?.value||''
@@ -1491,19 +1269,6 @@ async function connectNode(useSaved=false){
   }catch(error){toast(error.message,true)}
   finally{setBusy(false);renderCurrent()}
 }
-async function useDemoNode(){
-  setBusy(true)
-  try{
-    const data=await api('/api/node',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'demo'})})
-    state.node=data.state
-    state.nodeDraft=''
-    state.target=null;state.taskId='';state.branches=null;state.branchCard=null;state.search=null;state.open=null
-    saveSession()
-    await loadRepos(true)
-    toast('已切回演示节点')
-  }catch(error){toast(error.message,true)}
-  finally{setBusy(false);renderCurrent()}
-}
 function bind(){
   document.addEventListener('click',async event=>{
     const target=event.target.closest('[data-act]')
@@ -1532,17 +1297,8 @@ function bind(){
       else if(act==='reopen'){const before=Number($('#beforeInput')?.value??20),after=Number($('#afterInput')?.value??79);await openRef(state.open.ref,{line:state.open.hitLine,path:state.open.path},before,after)}
       else if(act==='batch-open'){await batchOpen()}
       else if(act==='copy'){await navigator.clipboard.writeText(target.dataset.copy||'');toast('已复制')}
-      else if(act==='run-check'){await runSelfCheck()}
-      else if(act==='reload-dsh'){state.dshLoaded=false;await loadDsh()}
-      else if(act==='inspect'){
-        state.payloadDraft=$('#payloadInput')?.value||''
-        try{const parsed=JSON.parse(state.payloadDraft);state.findings=inspectPayload(parsed)}catch{state.findings=[{ok:false,label:'回包是合法 JSON',detail:'解析失败'}]}
-        renderCurrent()
-      }
-      else if(act==='drill'){state.drill=target.dataset.status;renderCurrent()}
       else if(act==='node-connect'){await connectNode(false)}
       else if(act==='node-saved'){await connectNode(true)}
-      else if(act==='node-demo'){await useDemoNode()}
       else if(act==='alias-add'){await addAlias(false)}
       else if(act==='alias-replace'){await addAlias(true)}
       else if(act==='alias-remove'){await removeAlias(target.dataset.name)}
@@ -1554,7 +1310,6 @@ function bind(){
     else if(id==='branchFilter'){/* 回车提交 */}
     else if(id==='queryInput'){state.query=event.target.value}
     else if(id==='batchInput'){state.batchDraft=event.target.value}
-    else if(id==='payloadInput'){state.payloadDraft=event.target.value}
     else if(id==='nodeUrlInput'){state.nodeDraft=event.target.value}
     else if(id==='aliasName'){state.aliasNameDraft=event.target.value}
     else if(id==='aliasBranch'){state.aliasBranchDraft=event.target.value}
@@ -1602,7 +1357,6 @@ async function init(){
   renderCurrent()
   try{await refreshState()}catch(error){toast(`状态没有读到：${error.message}`,true)}
   await loadRepos().catch(()=>{})
-  await loadDsh()
   renderCurrent()
 }
 init()
