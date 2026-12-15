@@ -110,6 +110,10 @@ export interface CodeResult {
   source?: string
   /** 节点回显只有两个词，不是布尔：'insecure' 在布尔语境里恒为真。 */
   tlsVerify?: 'verify' | 'insecure'
+  /** 每次 code_server 都会真的向节点发一次 /repos：true 才算连得上，false 时 why 说明原因。 */
+  reachable?: boolean
+  probe?: {path?: string; ms?: number; repos?: number}
+  saved?: boolean
   pluginVersion?: string
   stats?: unknown
 }

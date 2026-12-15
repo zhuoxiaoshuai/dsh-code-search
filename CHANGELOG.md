@@ -2,6 +2,23 @@
 
 本文件从 0.5.68 起记录；0.5.0–0.5.31 没有可追溯的代码历史，对应构建产物已在 0.7.1 清理。
 
+## 0.9.4 — 2026-12-16
+
+`code_server` 不再只回显配置里的地址：每次调用都真的向节点发一次 `/repos`，`reachable` 才是校验结论。
+
+### 修复
+- 只读回显会把「配了个死地址」显示成成功（页面 `ms: 1`、地址正常、其实一个包都没发）。现在读路径固定发一次 `POST /repos {keyword: "dsh-code-search"}`（5 秒超时），回包带 `reachable`、`probe.path`、`probe.ms`、成功时的 `probe.repos`；失败时带 `status` / `why` / `next` / `requestId`。
+- 写入地址后同样对新地址做这次校验：`saved: true` 只代表写盘成功，`reachable: false` 说明节点连不上，两个结论分开给。
+- 未配置地址时不发请求，直接回 `reachable: false` + 「还没有配置节点地址」。
+
+### 变更
+- `code_server` 超时从 10 秒提到 15 秒（一次 5 秒校验 + 审批余量）。
+- 校验失败计入 `stats.status`（不再一律记 `ok`），`code_server stats:true` 能看到真实失败次数。
+- 页面：「校验节点并读别名」按钮；服务端地址块显示 `连通性：可达 · /repos N ms · 返回 M 个仓库` 或 `不可达 · 原因`。
+
+### 测试
+- 补 3 条：本地桩节点返回仓库列表时 `reachable: true` 且 `probe.repos` 正确、端口关闭时 `reachable: false` + `unavailable` + 有 `requestId`、未配置时明确说没配。
+
 ## 0.9.3 — 2026-12-15
 
 修侧栏页改地址必然失败：页面桥调用 `code_server({nodeUrl})` 一直回 `status: error` + UNKNOWN。

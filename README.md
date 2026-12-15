@@ -5,7 +5,7 @@ confirms the target with the user, then searches code through a Zoekt node and o
 files at pinned commits. Built for agents that must not guess a repo, a branch, a path
 or a commit hash.
 
-![version](https://img.shields.io/badge/version-0.9.3-blue)
+![version](https://img.shields.io/badge/version-0.9.4-blue)
 ![node](https://img.shields.io/badge/node-%3E%3D22.23.2-339933)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6)
 ![build](https://img.shields.io/badge/bundle-esbuild-FFCF00)
@@ -59,7 +59,7 @@ Module map, release flow and the Node baseline live in
    (`vendor/dsh-plugin-kit-0.3.2.tgz`) is tracked in git, so a clean checkout installs
    without extra steps.
 2. `npm run verify` — typecheck, 253 tests, bundle, perf guard, tarball check.
-3. `npm run pack:tgz` produces `dsh-code-search-0.9.3.tgz` in the repository root.
+3. `npm run pack:tgz` produces `dsh-code-search-0.9.4.tgz` in the repository root.
 4. Install that tarball into your DSH profile with the profile's plugin install flow.
    Do not edit `lib/` inside the installed copy. The profile must resolve React 19 from
    the DSH host; the plugin does not ship it.
@@ -94,7 +94,7 @@ investigation separate from another.
 |---|---|---|---|
 | `code` | Locate, search, page, open | `text`, `repo`, `branch`, `query`, `resolutionId`, `optionValue`, `page`, `pageSize`, `taskId`, `ref`, `refs`, `cursor`, `before`, `after` | Card (`need_repo` / `need_branch`), hits with `ref` + `commit`, or file content |
 | `code_alias` | Remember spoken names | `name`, `repoId`, `gitUrl`, `branch`, `replace`, `remove` | Stored alias, `conflict`, `found: false`, or `skipped` rows |
-| `code_server` | Inspect or change the node | `nodeUrl`, `reset`, `stats`, `confirmed` | Address with `source`, TLS mode, or process counters |
+| `code_server` | Inspect or change the node | `nodeUrl`, `reset`, `stats`, `confirmed` | Address with `source` and TLS mode, plus `reachable` / `probe` from a real `POST /repos` (latency, repo count, or the failure reason) |
 
 ## Status words
 

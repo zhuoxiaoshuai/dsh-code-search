@@ -360,7 +360,8 @@ export function CodeSearchPage({conversationId, tabId}: PluginPageContext) {
     if (result.status === 'denied') setNodeNotice(result.reason ?? result.why ?? '地址未更改。')
     else {
       setNodeUrlInput(result.nodeUrl ?? '')
-      setNodeNotice(result.nodeUrl ? `当前节点：${result.nodeUrl}` : '已清除已保存地址，当前未配置节点。')
+      const base = result.nodeUrl ? `当前节点：${result.nodeUrl}` : '已清除已保存地址，当前未配置节点。'
+      setNodeNotice(result.reachable === false ? `${base}；但校验没通过：${result.why ?? '节点没有响应'}` : base)
     }
   }
 
@@ -612,20 +613,29 @@ export function CodeSearchPage({conversationId, tabId}: PluginPageContext) {
       {tab === 'tools' ? (
         <div style={{display: 'grid', gap: 8}}>
           <div style={{display: 'flex', gap: 6, flexWrap: 'wrap'}}>
-            <button type="button" style={primaryButton} onClick={() => void loadTools()}>读取节点与别名</button>
-            <span style={{...label, alignSelf: 'center'}}>读地址不改配置；改地址、清地址要点「确认修改」（页面内二次确认）</span>
+            <button type="button" style={primaryButton} onClick={() => void loadTools()}>校验节点并读别名</button>
+            <span style={{...label, alignSelf: 'center'}}>读地址会真的向节点发一次 /repos；改地址、清地址要点「确认修改」（页面内二次确认）</span>
           </div>
           {toolsError ? <div style={{...softPanel, padding: 8, fontSize: 12}}>{toolsError}</div> : null}
           <div style={{...panel, padding: 9, display: 'grid', gap: 6}}>
             <div style={title}>服务端地址</div>
             {serverResult ? (
               <div style={{display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap'}}>
-                <StatusPill status={serverResult.status ?? 'ok'} />
+                <StatusPill status={serverResult.status ?? (serverResult.reachable === false ? 'unavailable' : 'ok')} />
                 <span style={{...pre, padding: 0, border: 0, background: 'transparent', fontSize: 12}}>{serverResult.nodeUrl || '（未配置）'}</span>
                 {serverResult.source ? <span style={label}>来源：{serverResult.source}</span> : null}
                 {tlsText(serverResult.tlsVerify) ? <span style={label}>TLS：{tlsText(serverResult.tlsVerify)}</span> : null}
               </div>
-            ) : <div style={label}>还没读取。点「读取节点与别名」会调用 code_server，不改任何配置。</div>}
+            ) : <div style={label}>还没读取。点「校验节点并读别名」会调用 code_server 并真的请求一次节点，不改任何配置。</div>}
+            {serverResult ? (
+              <div style={label}>
+                {serverResult.reachable === true
+                  ? `连通性：可达 · /repos ${serverResult.probe?.ms ?? '?'} ms · 返回 ${serverResult.probe?.repos ?? 0} 个仓库`
+                  : serverResult.nodeUrl
+                    ? `连通性：不可达 · ${serverResult.why ?? serverResult.reason ?? '节点没有给出原因'}`
+                    : '连通性：未测试，还没有配置节点地址。'}
+              </div>
+            ) : null}
             <div style={{display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2}}>
               <input style={{...input, flex: '1 1 260px'}} value={nodeUrlInput} onChange={event => setNodeUrlInput(event.target.value)} placeholder="http://host:port" onKeyDown={event => { if (event.key === 'Enter') void saveNode() }} />
               <button type="button" style={primaryButton} disabled={busy} onClick={() => void saveNode()}>保存地址</button>

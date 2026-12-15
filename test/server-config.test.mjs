@@ -1,5 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {createServer} from 'node:http'
 import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -151,6 +152,65 @@ test('a rejected reset keeps the previous address and file', async () => {
   })
 })
 
+// 只回显配置会把「配了个死地址」当成成功：读地址必须真的打一次节点，reachable 才是结论。
+test('code_server really requests the node and reports reachability with latency', async () => {
+  const server = createServer((req, res) => {
+    const path = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
+    req.resume()
+    req.on('end', () => {
+      if (path !== '/repos') {
+        res.writeHead(404, {'content-type': 'application/json'})
+        res.end('{}')
+        return
+      }
+      res.writeHead(200, {'content-type': 'application/json'})
+      res.end(JSON.stringify({repositories: [{repoId: 'r1', gitUrl: 'git@example:one.git'}, {repoId: 'r2', gitUrl: 'git@example:two.git'}]}))
+    })
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const {port} = server.address()
+  try {
+    await withHome(async () => {
+      const {tools} = harness({nodeUrl: `http://127.0.0.1:${port}`})
+      const result = JSON.parse(await tools.get('code_server').execute({}, {}))
+      assert.equal(result.reachable, true)
+      assert.equal(result.probe.path, '/repos')
+      assert.equal(result.probe.repos, 2, '回包要能说明真的从节点拿回了仓库列表')
+      assert.equal(typeof result.probe.ms, 'number')
+      assert.equal(result.status, undefined, '连得上不是错误回包')
+    })
+  } finally {
+    await new Promise(resolve => server.close(resolve))
+  }
+})
+
+test('code_server reports an unreachable node instead of echoing the configured address', async () => {
+  const closed = createServer()
+  await new Promise(resolve => closed.listen(0, '127.0.0.1', resolve))
+  const {port} = closed.address()
+  await new Promise(resolve => closed.close(resolve))
+  await withHome(async () => {
+    const {tools} = harness({nodeUrl: `http://127.0.0.1:${port}`})
+    const result = JSON.parse(await tools.get('code_server').execute({}, {}))
+    assert.equal(result.nodeUrl, `http://127.0.0.1:${port}`)
+    assert.equal(result.reachable, false, '连不上必须显式说连不上')
+    assert.equal(result.probe.status, 'unavailable', '失败分类挂在 probe 上，顶层 status 只留给这次调用本身')
+    assert.equal(result.probe.path, '/repos')
+    assert.match(result.why, /拒绝|连接|CONNECTION/i)
+    assert.ok(result.requestId, '失败要能交给服务端排查')
+  })
+})
+
+test('code_server says the address is not configured instead of pretending a probe succeeded', async () => {
+  await withHome(async () => {
+    const {tools} = harness({})
+    const result = JSON.parse(await tools.get('code_server').execute({}, {}))
+    assert.equal(result.nodeUrl, '')
+    assert.equal(result.reachable, false)
+    assert.match(result.why, /还没有配置节点地址/)
+  })
+})
+
 test('SearchNode exposes the TLS mode it will use for the next request', () => {
   assert.equal(new SearchNode('https://node.example:7443').tlsMode(), 'insecure')
   assert.equal(new SearchNode('https://node.example:7443', true).tlsMode(), 'verify')
@@ -211,6 +271,8 @@ test('a page call with confirmed writes the address and leaves one explicit warn
     assert.equal(result.nodeUrl, 'http://127.0.0.1:4319')
     assert.equal(result.source, 'saved')
     assert.equal(result.status, undefined, '写入成功不是错误回包')
+    assert.equal(result.saved, true, 'saved 只说明写盘成功')
+    assert.equal(result.reachable, false, '4319 上没有节点：校验必须说连不上，不能吞掉')
     assert.equal(approvals.length, 0)
     assert.equal(JSON.parse(readFileSync(file, 'utf8')).nodeUrl, 'http://127.0.0.1:4319')
     const event = warningsOf(logs).find(item => item.event === 'node-changed-in-page')

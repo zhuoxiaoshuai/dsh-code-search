@@ -10,6 +10,7 @@ import { CatalogCache } from './catalog-cache.ts'
 import { Resolver } from './resolver.ts'
 import { CodeTool, CODE_DESCRIPTION, CODE_PARAMETERS } from './code-tool.ts'
 import { report } from './diagnostics.ts'
+import { readRepoList } from './protocol.ts'
 import { errorPayloadOf } from './error-payload.ts'
 import { Metrics } from './metrics.ts'
 import { optionalTaskId } from './task-id.ts'
@@ -29,6 +30,14 @@ export const Config = z.object({nodeUrl: z.string().default(''), tlsVerify: z.bo
 
 /** 节点地址来源：回答「现在连的是谁配的」，排查时比地址本身更有用。 */
 type NodeSource = 'saved' | 'config' | 'none'
+
+/**
+ * 地址校验必须真的打一次节点。/repos 是只读、所有节点都有的列表接口，
+ * 失败原因也最好解释；keyword 让新节点只回少量结果，老节点忽略它也仍能证明连通。
+ */
+const PROBE_PATH = '/repos'
+const PROBE_KEYWORD = 'dsh-code-search'
+const PROBE_TIMEOUT_MS = 5_000
 
 /** 会话工作目录只用于本地 git 加速；拿不到就不走本地分支。 */
 function cwdOf(execution: ToolRunContext): string | undefined {
@@ -246,14 +255,14 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
   }))
   ctx.tools.register(defineTool({
     name: 'code_server',
-    description: '当前代码搜索节点地址。用户问连的是哪个地址或端口时调用，不要猜。不传参数只返回当前 nodeUrl；只有用户明确给出地址时才传入，之后定位、检索和打开都走新地址，重启后保留。更换地址需要用户批准；页面桥调用要带 confirmed:true（页面里点过「确认修改」）才会写入。传 reset:true 清除已保存地址。传 stats:true 查看本进程调用计数。节点自签名证书默认不校验，配置 tlsVerify:true 才校验。',
+    description: '当前代码搜索节点地址，并真的向节点发一次 /repos 校验连通性（回包 reachable / probe.ms 是这次校验的结论，不是配置回显）。用户问连的是哪个地址、节点通不通时调用，不要猜。只有用户明确给出地址时才传入 nodeUrl，之后定位、检索和打开都走新地址，重启后保留。更换地址需要用户批准；页面桥调用要带 confirmed:true（页面里点过「确认修改」）才会写入。传 reset:true 清除已保存地址。传 stats:true 查看本进程调用计数。节点自签名证书默认不校验，配置 tlsVerify:true 才校验。',
     parameters: {nodeUrl: {type: 'string'}, reset: {type: 'boolean'}, stats: {type: 'boolean'}, confirmed: {type: 'boolean'}},
-    // 协作式预算：只做本地读写与审批，不需要长预算。
-    timeoutMs: 10_000,
+    // 协作式预算：本地读写 + 一次 5 秒的连通校验；审批本身可能等用户，留足余量。
+    timeoutMs: 15_000,
     output: {schema: {type: 'string'}, render: (_a: unknown, v: string) => [{type: 'text', text: v}], presentationMeta: codeMeta},
     presentCall: codeCallView,
     presentResult: codeResultView,
-    // 按参数判定：不传 nodeUrl / reset 只是回显当前地址（纯读）；改地址或清除才可能变更（走审批并落盘），不得并入并行组。
+    // 按参数判定：不传 nodeUrl / reset 只发一次只读 /repos 校验连通（不改任何状态）；改地址或清除才可能变更（走审批并落盘），不得并入并行组。
     isConcurrencySafe: (args: unknown) => {
       const value = args as {nodeUrl?: unknown; reset?: unknown} | undefined
       const target = typeof value?.nodeUrl === 'string' ? value.nodeUrl.trim() : ''
@@ -263,25 +272,59 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
       try {
         const nextUrl = typeof args.nodeUrl === 'string' ? args.nodeUrl.trim() : ''
         const wantsReset = args.reset === true
-        const report_ = () => JSON.stringify({
-          nodeUrl: node.endpoint(),
-          source: node.endpoint() ? source : 'none',
-          tlsVerify: node.tlsMode(),
-          ...(args.stats === true ? {stats: {...metrics.snapshot(), catalog: catalog.stats()}} : {}),
-          pluginVersion: PLUGIN_VERSION,
-        })
+        /**
+         * 只回显配置会把「配了个死地址」当成成功（页面显示成功、ms=1、其实一个包都没发）。
+         * 所以每次读都真的把地址发给节点一次：reachable 才是结论，probe.ms 是这次往返耗时。
+         */
+        const probe = async () => {
+          if (!node.endpoint()) {
+            return {
+              reachable: false,
+              why: '还没有配置节点地址。',
+              next: '在页面里填写节点地址后点「保存地址」，或让 AI 调用 code_server 传入 nodeUrl。',
+            }
+          }
+          const started = Date.now()
+          try {
+            const data = await node.call(PROBE_PATH, {keyword: PROBE_KEYWORD}, PROBE_TIMEOUT_MS, undefined, execution.signal)
+            const repos = readRepoList(data)
+            return {reachable: true, probe: {path: PROBE_PATH, ms: Date.now() - started, repos: repos ? repos.length : 0}}
+          } catch (e) {
+            const failure = safeError(e, 'code_server')
+            // 校验失败不占顶层 status：那是「这次调用」的结论（denied / error），
+            // 写入成功但节点连不上必须分开说，否则又会被读成「地址没改成」。
+            return {
+              reachable: false,
+              why: failure.payload.why,
+              next: failure.payload.next,
+              requestId: failure.payload.requestId,
+              probe: {path: PROBE_PATH, ms: Date.now() - started, status: failure.payload.status},
+            }
+          }
+        }
         // 先取快照再计数，否则 stats 里会带上「查看统计」这一次调用。
-        const ok = () => {
-          const out = report_()
-          metrics.record('ok')
+        const ok = async (extra: Record<string, unknown> = {}) => {
+          const outcome = await probe()
+          const out = JSON.stringify({
+            nodeUrl: node.endpoint(),
+            source: node.endpoint() ? source : 'none',
+            tlsVerify: node.tlsMode(),
+            ...outcome,
+            ...extra,
+            ...(args.stats === true ? {stats: {...metrics.snapshot(), catalog: catalog.stats()}} : {}),
+            pluginVersion: PLUGIN_VERSION,
+          })
+          // 校验失败要进计数：把「地址配着但连不上」记成 ok，等于在统计里再掩盖一次。
+          const probeStatus = (outcome as {probe?: {status?: unknown}}).probe?.status
+          metrics.record(typeof probeStatus === 'string' ? probeStatus : 'ok')
           return out
         }
-        if (!nextUrl && !wantsReset) return ok()
+        if (!nextUrl && !wantsReset) return await ok()
         // 先规范化（非法地址当场拒绝，不打扰用户），再审批，最后才落盘。
         const canonical = nextUrl ? canonicalizeNodeUrl(nextUrl) : ''
         const previous = node.endpoint()
-        if (!wantsReset && canonical === previous) return ok()
-        if (wantsReset && !previous) return ok()
+        if (!wantsReset && canonical === previous) return await ok()
+        if (wantsReset && !previous) return await ok()
         // 页面桥的调用没有 agent（宿主审批无处路由，approval.request 会直接抛）：
         // 改地址由页面自己二次确认后带 confirmed:true 落盘，模型调用仍然必须过审批。
         const pageCall = execution.agent === undefined
@@ -335,12 +378,12 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
             node.clear()
             source = 'none'
           }
-          return ok()
+          return await ok({saved: true})
         }
         saveNodeAddress({nodeUrl: canonical})
         node.setUrl(canonical)
         source = 'saved'
-        return ok()
+        return await ok({saved: true})
       } catch (e) {
         const failure = safeError(e, 'code_server')
         metrics.record('error', failure.d.reason)
