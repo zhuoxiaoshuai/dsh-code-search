@@ -5,4 +5,5 @@ artifacts/
 .screenshots/
 *.tsbuildinfo
 *.tgz
+!vendor/*.tgz
 *.tar
