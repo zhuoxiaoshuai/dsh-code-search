@@ -33,6 +33,7 @@
     "@deepseek-ai/cordis": "4.2.0-alpha.1",
     "@deepseek-ai/dsh-tools": "0.2.3-alpha.2",
     "@types/node": "^24.0.0",
+    "dsh-plugin-kit": "file:vendor/dsh-plugin-kit-0.4.0.tgz",
     "esbuild": "^0.25.0",
     "typescript": "^5.9.0"
   },

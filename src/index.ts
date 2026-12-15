@@ -15,7 +15,7 @@ import { Metrics } from './metrics.ts'
 import { optionalTaskId } from './task-id.ts'
 import { canonicalizeNodeUrl } from './gateway-url.ts'
 import { codeCallView, codeMeta, codeResultView } from './presentation.ts'
-import { effectWorksetDeclaration } from './workset.ts'
+import { effectWorksetDeclaration } from 'dsh-plugin-kit/host'
 
 declare const __PLUGIN_VERSION__: string
 const PLUGIN_VERSION = typeof __PLUGIN_VERSION__ === 'string' && __PLUGIN_VERSION__ ? __PLUGIN_VERSION__ : 'dev'
