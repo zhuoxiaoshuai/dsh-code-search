@@ -37,10 +37,11 @@ try {
       b.onResolve({filter:/^@deepseek-ai\/dsh-tools$/},()=>({path:pathToFileURL(join(sdk,'@deepseek-ai/dsh-tools/lib/index.js')).href,external:true}))
     }}]})
   const tools=new Map()
+  let approvals=0
   const ctx={
     logger:{info:line=>logs.push(line),warn:line=>logs.push(line),error:line=>logs.push(line)},
     tools:{register:tool=>tools.set(tool.name,tool)},
-    approval:{request:async()=> 'allowed-once'},
+    approval:{request:async()=>{approvals++; return 'allowed-once'}},
   }
   const plugin=await import(pathToFileURL(entry).href)
   plugin.apply(ctx,{nodeUrl:`http://127.0.0.1:${(server.address()).port}`})
@@ -101,14 +102,30 @@ try {
   assert.equal(withStats.stats.calls>0,true)
   assert.equal(JSON.stringify(withStats).includes('hello'),false)
 
-  // 换节点后清除：审批通过则回退到配置地址。
-  const switched=JSON.parse(await serverTool.execute({nodeUrl:'http://127.0.0.1:1'},{}))
-  assert.equal(switched.source,'saved')
-  const reset=JSON.parse(await serverTool.execute({reset:true},{}))
+  // 页面桥的调用没有 agent：不确认就拒，确认后写盘；模型调用（带 agent）仍必须过审批。
+  const denied=JSON.parse(await serverTool.execute({nodeUrl:'http://127.0.0.1:1'},{}))
+  assert.equal(denied.status,'denied')
+  assert.equal(denied.source,'config')
+  assert.equal(approvals,0,'页面调用不该去碰宿主审批')
+
+  const byPage=JSON.parse(await serverTool.execute({nodeUrl:'http://127.0.0.1:1',confirmed:true},{}))
+  assert.equal(byPage.source,'saved')
+  assert.equal(byPage.nodeUrl,'http://127.0.0.1:1')
+  assert.equal(approvals,0)
+  const pageLog=logs.map(line=>JSON.parse(line)).find(item=>item.event==='node-changed-in-page')
+  assert.equal(pageLog.nodeUrl,'http://127.0.0.1:1')
+
+  const byModel=JSON.parse(await serverTool.execute({nodeUrl:'http://127.0.0.1:2'},{agent:{session:{id:'smoke'}}}))
+  assert.equal(byModel.source,'saved')
+  assert.equal(byModel.nodeUrl,'http://127.0.0.1:2')
+  assert.equal(approvals,1,'模型调用必须过审批')
+
+  // 清除同样分两条路径：页面确认可直接清，模型路径继续走审批。
+  const reset=JSON.parse(await serverTool.execute({reset:true,confirmed:true},{}))
   assert.equal(reset.source,'config')
   assert.match(reset.nodeUrl,/127\.0\.0\.1/)
 
-  console.log('PASS installed DSH SDK: locates, searches, pages, opens a window, batches opens, and resets the node')
+  console.log('PASS installed DSH SDK: locates, searches, pages, opens a window, batches opens, and gates node changes by caller')
 } finally {
   await new Promise(resolve=>server.close(()=>resolve()))
   await rm(temp,{recursive:true,force:true})

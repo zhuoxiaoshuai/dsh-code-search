@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Code search">
+  <rect width="128" height="128" rx="28" fill="#0f766e"/>
+  <circle cx="56" cy="56" r="25" fill="none" stroke="#ffffff" stroke-width="9"/>
+  <path d="M75 75 99 99" stroke="#ffffff" stroke-width="11" stroke-linecap="round"/>
+</svg>

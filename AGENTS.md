@@ -1,9 +1,10 @@
 # AGENTS.md — dsh-code-search 开发约定
 
-本插件（dsh-code-search，当前 0.7.4）是 **host-only 的 DSH 0.2.x 插件**：只注册宿主工具
-（`code` / `code_server` / `code_alias`），没有 browser/client 入口、没有连接层。
-目标基线：**dsh >= 0.2.2-rc.2 < 0.3.0，node >= 18.17**（`engines.node` 是唯一来源，
-实测基线 Node 22.23.2；18.0–18.16 缺 `AbortSignal.any`，不保证可用）。
+本插件（dsh-code-search，当前 0.9.3）是 **host + client 的 DSH 插件**：宿主注册三个工具
+（`code` / `code_server` / `code_alias`），客户端提供 DSH 侧栏「代码检索」页。页面所有业务动作都通过
+`POST /plugins/code-search/tool` 调用已注册工具，不另建业务 API、不打包 React。
+目标基线：**dsh >= 0.2.2-rc.2 < 0.3.0 || >= 0.3.0-0 < 0.4.0，node >= 22.23.2**（`engines.node` / `engines.dsh` 是唯一来源，
+两段式区间是为了让标准 semver 也收下 `0.3.0-rc.x`；devDependencies 跟着宿主走：桌面版 0.3.0-rc.1 内置 `dsh-tools@0.3.0-rc.1` + `cordis@4.2.0`）。
 宿主契约以 `node_modules/@deepseek-ai/*/lib/types/**/*.d.ts` 为准，不猜。
 
 改动前先读本文件；验证只有一个入口：`npm run verify`（typecheck → test → build → tarball 检查）。
@@ -13,9 +14,10 @@
 - `code` 是定位、检索、打开的唯一入口。参数分三类：定位（`text` / `repo` / `branch` / `resolutionId` / `optionValue` / `page` / `pageSize`）、检索（`query`）、读取（`ref` / `refs` / `before` / `after` / `cursor`）。新增参数前先看 `test/tool-descriptions.test.mjs` 的字符/token 预算。
 - 分支直达只认卡片上看得见的候选：`optionValue` 选中候选，或 `branch` 与候选同名（含短名），才直接签 ticket；卡外分支、以及跟仓库选择一起传的 `branch`，都要再出一次确认卡（`pickBranch` / `pickRepo` 的 `confirmRequired` 必须为 `true`）。唯一例外是卡片没有任何候选（老节点缺 `/branches`、仓库无分支），此时按用户输入交给节点校验。ADR-0005。
 - `code` 声明 `isConcurrencySafe: () => true`。这不只是声明：**执行期间不得改父级状态**。会话状态一律按 `sessionKey` 分桶，桶内按 `taskId` 分键；会话级默认目标指针 `session.active` 是唯一例外，且只有显式来源（显式 `taskId`、`ref` 归属、卡片归属、显式 `repo`/`text`）可以写它，`generated` 与 `active` 来源一律不回写，避免工具内部临时编号改写「最近确认的目标」。
-- `code_server` 按参数判定并发安全：不传 `nodeUrl` / `reset` 时只读，可与其它调用并行；改地址或清除必须先过 `ctx.approval`，没有审批方就失败关闭（回 `denied`，地址不变）。
+- `code_server` 按参数判定并发安全：不传 `nodeUrl` / `reset` 时只读，可与其它调用并行；改地址或清除必须满足其中一条：模型调用（`execution.agent` 存在）过 `ctx.approval` 且只认 `allowed-once`；页面桥调用（没有 agent，宿主审批在回合外会直接抛，`serviceAsk` 也判 `APPROVAL_UNAVAILABLE`）必须带 `confirmed: true`，并留一条 `node-changed-in-page` WARN。两条都不满足就失败关闭（回 `denied`，地址不变），**不得回 UNKNOWN**。
 - `code_alias` 是本地配置写，默认不并发安全。
 - `presentCall` / `presentResult` 必须是纯函数且不抛异常：宿主会在流式阶段和会话回放时反复调用。卡片标题只读 `status.ts` 的标签表，不要在 presentation 里另建一张。
+- 客户端页面只有一个通用入口：`POST /plugins/code-search/tool`，body `{name,args}`，只允许 `code` / `code_server` / `code_alias`。页面不得为仓库、分支、检索、打开另建 `/api/*`；请求参数和工具返回值必须原样可见，不能把前端自造字段当成回包。
 
 ## 2. 状态词与失败分类
 
@@ -43,9 +45,9 @@
 ## 5. 节点契约（不可擅自扩展）
 
 - 接口：`POST /repos {keyword?}`、`POST /branches {repoId, gitUrl, keyword?, page?, pageSize?}`、`POST /search`、`POST /open`（≤300 行）、`POST /sync`。
-- 预算分层是硬约束：被 await 的节点请求必须**短于**宿主工具预算——`toolTimeoutMs` 75 秒（`code` 的 `timeoutMs`），`searchTimeoutMs` 65 秒，同步模式按阶段预留首次 `/search` 20 秒、`/sync` 25 秒、重试 `/search` 15 秒（合计 60 秒）；后台 `/sync` 不被 await，可用 90 秒。倒挂的后果是宿主先中止，调用方只能拿到 `aborted` 而看不到 `TIMEOUT` / `indexing`。`test/contracts.test.mjs` 有断言守着，改常量必须同步改它。
-- 一次 `code` 可能串行两次 `/repos`（keyword + 全量），所以整次调用共享一个 `ExecutionBudget`（65 秒 = 宿主预算 − 10 秒收尾）：每个请求取 `min(自身预算, 剩余预算)`，余额低于 1 秒直接抛 `BUDGET_EXHAUSTED`（`status: error`、可重试、不给网关退路），不再发请求。预算经 `AsyncLocalStorage` 传递，没有 store 时行为等同 0.7.2；后台 `/sync` 显式绕过预算。ADR-0004。
-- `/sync` 是有界操作：插件侧 90 秒（`syncTimeoutMs`）。`INDEX_PENDING` 默认**异步**处理：立即回 `status: indexing` + `syncStarted`，`/sync` 在后台跑，同一分支只跑一条。后台失败记入 `syncs` 的失败条目（reason/requestId），`INDEX_RETRY_MS`（60 秒）内同一目标再次检索直接回 `status: error`，不再新开 `/sync`；成功或记忆过期后条目清除。`Config.asyncIndexing: false` 才退回同步等待（等 `/sync` 完成后重试一次 `/search`）。历史上那个 31 分钟的"首次克隆"预算已废弃，不要再加回来。
+- 预算分层是硬约束：被 await 的节点请求必须**短于**宿主工具预算——`toolTimeoutMs` 130 秒（`code` 的 `timeoutMs`），`searchTimeoutMs` 120 秒，同步模式按阶段预留首次 `/search` 40 秒、`/sync` 50 秒、重试 `/search` 25 秒（合计 115 秒）；后台 `/sync` 不被 await，可用 180 秒。倒挂的后果是宿主先中止，调用方只能拿到 `aborted` 而看不到 `TIMEOUT` / `indexing`。`test/contracts.test.mjs` 有断言守着，改常量必须同步改它。
+- 一次 `code` 可能串行两次 `/repos`（keyword + 全量），所以整次调用共享一个 `ExecutionBudget`（120 秒 = 宿主 130 秒 − 10 秒收尾）：每个请求取 `min(自身预算, 剩余预算)`，余额低于 1 秒直接抛 `BUDGET_EXHAUSTED`（`status: error`、可重试、不给网关退路），不再发请求。预算经 `AsyncLocalStorage` 传递，没有 store 时行为等同 0.7.2；后台 `/sync` 显式绕过预算。ADR-0004。
+- `/sync` 是有界操作：插件侧 180 秒（`syncTimeoutMs`）。`INDEX_PENDING` 默认**异步**处理：立即回 `status: indexing` + `syncStarted`，`/sync` 在后台跑，同一分支只跑一条。后台失败记入 `syncs` 的失败条目（reason/requestId），`INDEX_RETRY_MS`（60 秒）内同一目标再次检索直接回 `status: error`，不再新开 `/sync`；成功或记忆过期后条目清除。`Config.asyncIndexing: false` 才退回同步等待（等 `/sync` 完成后重试一次 `/search`）。历史上那个 31 分钟的"首次克隆"预算已废弃，不要再加回来。
 - 后台同步不跟随调用方 signal：取消只结束本次工具调用，不中断服务端建索引。
 - 节点故障语义：`INDEX_PENDING` 触发 `/sync`（默认后台、同分支去重）；其它错误直接上报。
 - 老节点缺 `keyword` / `/branches` 时退回全量列表或手输分支；这条兼容路径有测试守着。
@@ -53,7 +55,7 @@
 ## 6. 传输与本地状态
 
 - TLS 默认不校验证书（兼容自签名节点），这是**显式选择**：启动时打一条 `insecure-transport` WARN，`code_server` 回显 `tlsVerify: verify|insecure`；`tlsVerify: true` 才校验证书。不要把默认改成校验（会直接打断现有部署），也不要删掉这条 WARN。
-- 换节点/清节点都必须人工批准；审批文案要写清"源码会发往哪个地址、是否校验证书"。
+- 换节点/清节点都必须人工批准；审批文案要写清"源码会发往哪个地址、是否校验证书"。模型路径的文案由 `approveNodeChange` 生成；页面路径由页面在「确认修改」里显示同样三件事（目标地址、会发什么、证书是否校验）。`approval.request` 抛错一律按失败关闭处理（`outside-turn` / `unavailable`），异常不许冒到 `execute` 的 catch 里变成 UNKNOWN。
 - `node.json` / `aliases.json` 一律用 `writeJsonAtomic`（同目录 tmp + fsync + rename，Windows 上对 `EPERM`/`EBUSY` 重试 3 次）。读路径保持现有降级：文件损坏时不改名、不删除，按"未配置/空别名"处理。
 - 不处理跨进程并发写（同一路径同一时刻只有一个插件实例在写）；同步写锁在 Node 单线程下是死代码，不要引入。
 - home 解析链（`DSH_HOME` → profiles 反推 → APPDATA → `~/.dsh`）在四个插件里重复实现；本插件不擅自改约定，要改先对齐兄弟插件。
@@ -69,11 +71,14 @@
 
 ## 8. 验证与发版
 
-- `npm run verify`：`tsc --noEmit` → 全量测试 → esbuild 构建 → 性能守卫（`perf/guard.mjs`，5 次中位数、阈值 ×3） → 打包检查（tarball 只含 `lib/index.js`、`lib/index.js.map`、`cordis.patch.yml`、`package.json`、`README.md`，且 bundle 里不得出现 client/connection 痕迹）。
+- `npm run verify`：`tsc --noEmit` → 全量测试 → esbuild 构建（host + client） → 性能守卫（`perf/guard.mjs`，5 次中位数、阈值 ×3） → 打包检查（tarball 含 `lib/index.js`、`lib/index.js.map`、`lib/client.js`、`lib/client.js.map`、`cordis.patch.yml`、`package.json`、`README.md`；host bundle 里不得出现 client/connection 痕迹，client bundle 只通过 `window.__ModuleLoader__` 注册且不打包 React）。
 - 新增行为必须有测试；改状态词、改窗口默认值、改 TTL 都要同步改断言，不要只改实现。预算相关的改动至少跑 `test/budget.test.mjs` 与 `test/contracts.test.mjs`；分支直达规则改动跑 `test/resolver.test.mjs` 的三条边界用例。
 - `npm run pack:prune` 只报告历史 tgz，`--apply` 才删除；不要手工 `rm` 打包产物。
 - 发版：改 `version` → 写 `CHANGELOG.md` → `npm run verify` → `npm pack`。版本号与 CHANGELOG 必须对应同一次改动。
 - Node 基线只在 `package.json engines.node` 写一处：`scripts/node-target.mjs` 由它推导 esbuild target，`test/package.check.mjs` 断言两者一致。不要把版本号再写进 `build.mjs` 或 CI 脚本。
+- `test/package.check.mjs` 守着三类发版不变量：`engines.dsh` 必须写明区间（不许再断言它不存在）；`file:` 依赖必须存在**且被 git 跟踪**（vendor 里放过 tarball 却忘了 `git add`，换机必炸）；tarball 清单必须含 `docs/` 与 `AGENTS.md`，README 的相对链接必须能在包内解析。改打包白名单或 README 链接时同步改断言，不要只改文件。
+- 清单元数据只有宿主真实读取的那几个键：`locale/en.json`、`locale/zh.json`（`{"meta":{"title","description"}}`，en 是必备兜底）与根 `icon`（≤256 KiB 的 SVG/PNG/JPEG/WebP）。依据是 app-boot 的 `readPluginMeta`；不要按想象补 `meta.detail` 之类宿主不认的字段。
+- 兼容声明要与实测同源：`engines.dsh`、peer `@deepseek-ai/dsh-tools` 的区间，必须能在宿主真实版本上跑通加载冒烟（桌面版 0.3.0-rc.1 / `dsh-tools@0.3.0-rc.1`）。只改 peer 不验证，等于换一种方式撒谎。
 
 ## 9. 模块职责（定位链路分层）
 
@@ -89,3 +94,11 @@
 
 按 path 直读、节点 offset/大窗口、跨仓检索、会话互斥锁、抽公共 plugin-kit、presentCall/toolview 扩展、指标导出、跨进程文件锁。
 这些方向都需要同时改节点契约或宿主契约，不属于"只改本插件功能与工程"的范围。
+
+## 11. 客户端页面（0.8.0）
+
+- 页面入口 `src/client/index.tsx` 只做 `registerSidebarPage`；具体界面在 `CodeSearchPage.tsx`，状态归并、调用日志、请求作用域分放在 `state/` 与 `components/`。不要把页面逻辑塞回 host 入口。
+- `src/tool-bridge.ts` 是唯一桥：直接 `ctx.webServer.register`（不要回退到 kit 的 `registerJsonRoute`，桌面 `dsh-app://` 请求会 500）、`auth: 'required'`、64KB 请求体、2MB 响应体、30 秒读体超时；只允许三个工具名。
+- 页面必须让用户看到每次调用的「请求值」和「返回值」；验收页按顺序执行真实工具并保留每步 request/response。页面通过不代表插件通过，仍以 `npm test`、`npm run pack:check` 和真实 DSH 会话为准。
+- 节点地址可读可改：读 `code_server {}` 不需要审批；保存/清除分别传 `nodeUrl` / `reset:true`。页面桥的调用没有对话回合，宿主审批无处路由，所以页面自己二次确认：必须带 `confirmed: true` 才落盘，拒绝或缺确认时保持原值。页面不得静默写入、不得在读页面时顺带写 `node.json`。
+- 页面不默认写别名、不静默切节点、不 mock 数据；前端异常只说明页面错误，不能代替工具链验收。

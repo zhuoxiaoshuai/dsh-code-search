@@ -1,17 +1,17 @@
 # dsh-code-search — Zoekt-backed code search plugin for DSH
 
-Code search tools for DSH: a host-only plugin that resolves a repository and branch,
+Code search tools for DSH: three host tools plus a native sidebar page. It resolves a repository and branch,
 confirms the target with the user, then searches code through a Zoekt node and opens
 files at pinned commits. Built for agents that must not guess a repo, a branch, a path
 or a commit hash.
 
-![version](https://img.shields.io/badge/version-0.7.14-blue)
-![node](https://img.shields.io/badge/node-%3E%3D18.17-339933)
+![version](https://img.shields.io/badge/version-0.9.3-blue)
+![node](https://img.shields.io/badge/node-%3E%3D22.23.2-339933)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6)
 ![build](https://img.shields.io/badge/bundle-esbuild-FFCF00)
 ![search](https://img.shields.io/badge/index-Zoekt-00ADD8)
-![tests](https://img.shields.io/badge/tests-235%20passing-brightgreen)
-![DSH](https://img.shields.io/badge/DSH-0.2.x%20host--only-5B5BD6)
+![tests](https://img.shields.io/badge/tests-253%20passing-brightgreen)
+![DSH](https://img.shields.io/badge/DSH-0.3.x%20host%2Bclient-5B5BD6)
 
 ## Feature highlights
 
@@ -20,21 +20,29 @@ or a commit hash.
 | Target resolution with confirmation | Repository and branch are ranked from aliases, the local checkout, or the node's repo list. Inferred targets always come back as a card; a branch skips the card only when it is already visible on it. | `repo-stage.ts`, `branch-stage.ts`, `branch-card.ts`, ADR-0005 |
 | Commit-pinned evidence | Every hit carries a full 40- or 64-character commit. An open is rejected as `unknown` when content is empty, the commit differs, or the echoed line window falls outside the request. | `open-flow.ts`, `protocol.ts` |
 | Context budget | 20 hits per search; 400 characters per line; 12,000 per open; 24,000 per three-ref batch. `contentChars` / `contentTruncated` report what was clipped. | `limits.ts`, `open-flow.ts`, `test/result-budget.test.mjs` |
-| Per-call execution budget | One `code` call shares 65 seconds of node time inside the host's 75-second tool budget; an exhausted budget is a retryable `BUDGET_EXHAUSTED` instead of a host `aborted`. | `budget.ts`, `core.ts`, ADR-0004 |
+| Per-call execution budget | One `code` call shares 120 seconds of node time inside the host's 130-second tool budget; an exhausted budget is a retryable `BUDGET_EXHAUSTED` instead of a host `aborted`. | `budget.ts`, `core.ts`, ADR-0004 |
 | Task isolation | State is bucketed by `taskId`; a ref opened under a different task carries `sourceTaskId`; only explicit sources move the session pointer. | `code-tool.ts`, ADR-0002 |
 | Fast local checkout probe | Reads `HEAD`, `[remote "origin"]`, refs and `packed-refs` straight from `.git` (worktrees follow `commondir`): 5.5 ms median against 366.7 ms for three git processes, cached for 5 minutes. | `local-git.ts`, `docs/perf-baseline.md` |
 | Alias book with tolerance | Bad rows are skipped and counted; reads still work; writes refuse to overwrite a file that holds unreadable rows. | `alias.ts` |
-| Async indexing with failure memory | `INDEX_PENDING` returns `indexing` + `syncStarted` immediately; `/sync` runs in the background (90 s cap, one job per branch). A failed job is remembered for 60 s so the next search reports `error` instead of silently retrying. | `search-flow.ts` |
-| Safe node handling | Address changes need host approval; self-signed TLS is accepted by default with one startup warning; local JSON is written atomically. | `index.ts`, `core.ts`, `atomic-file.ts` |
+| Async indexing with failure memory | `INDEX_PENDING` returns `indexing` + `syncStarted` immediately; `/sync` runs in the background (180 s cap, one job per branch). A failed job is remembered for 60 s so the next search reports `error` instead of silently retrying. | `search-flow.ts` |
+| Safe node handling | Address changes need approval — host approval for model calls, an in-page confirmation for the sidebar page; self-signed TLS is accepted by default with one startup warning; local JSON is written atomically. | `index.ts`, `core.ts`, `atomic-file.ts` |
+| In-DSH console | A native sidebar page shows repository candidates, branch confirmation, search hits, commit-pinned file views, tool readouts and per-step request/response. All business calls use the registered tools through one generic bridge. | `src/client/`, `tool-bridge.ts` |
 
 ## Tech stack
 
-- **TypeScript 5.9**, compiled to a single esbuild bundle (`lib/index.js`), Node `>=18.17`
-  (every node request relies on `AbortSignal.any`).
-- **Runtime deps:** only `@deepseek-ai/schemastery`; `@deepseek-ai/cordis` and
-  `@deepseek-ai/dsh-tools` are peer dependencies. No HTTP client, no logger library.
-- **Tests:** Node's built-in test runner, 235 tests, plus a tarball check and a perf
-  guard (median of five runs, budget = 3× baseline).
+- **TypeScript 5.9**, compiled to a single esbuild host bundle (`lib/index.js`) and a
+  client bundle (`lib/client.js`), Node `>=22.23.2` (the measured baseline; every node
+  request also relies on `AbortSignal.any`).
+- **Host compatibility:** `engines.dsh: ">=0.2.2-rc.2 <0.3.0 || >=0.3.0-0 <0.4.0"`, peer
+  `@deepseek-ai/dsh-tools: ">=0.2.3-alpha.2 <0.3.0 || >=0.3.0-0 <0.4.0"`. The range is
+  written in two segments so standard-semver readers (npm, pnpm) also accept the
+  `0.3.0-rc.x` prereleases the desktop host actually ships; the window is exercised
+  against DSH 0.3.0-rc.1 with `dsh-tools@0.3.0-rc.1` (see `docs/development.md`).
+- **Runtime deps:** only `@deepseek-ai/schemastery`; `@deepseek-ai/cordis`,
+  `@deepseek-ai/dsh-tools`, `react` and `react-dom` are peer dependencies. React is
+  provided by DSH's module table and is not bundled into the plugin.
+- **Tests:** Node's built-in test runner, 253 tests, plus a host+client tarball check
+  and a perf guard (median of five runs, budget = 3× baseline).
 - **Node contract:** `POST /repos`, `POST /branches`, `POST /search`, `POST /open`
   (≤300 lines), `POST /sync` — the plugin never extends it, and older nodes without
   `keyword` or `/branches` fall back to full lists or manual branch input.
@@ -47,14 +55,21 @@ Module map, release flow and the Node baseline live in
 
 ## Install
 
-1. `npm install`, then `npm run verify` — typecheck, 235 tests, bundle, perf guard,
-   tarball check.
-2. `npm run pack:tgz` produces `dsh-code-search-0.7.14.tgz` in the repository root.
-3. Install that tarball into your DSH profile with the profile's plugin install flow.
-   Do not edit `lib/` inside the installed copy.
-4. Point the plugin at a Zoekt node: `code_server({nodeUrl: "https://search.example:7443"})`
-   at runtime, or `nodeUrl` in the profile patch. Address changes require host approval.
-5. Confirm wiring with `code({text: "pay-center master"})`.
+1. Clone the repository and run `npm install`. The vendored plugin kit
+   (`vendor/dsh-plugin-kit-0.3.2.tgz`) is tracked in git, so a clean checkout installs
+   without extra steps.
+2. `npm run verify` — typecheck, 253 tests, bundle, perf guard, tarball check.
+3. `npm run pack:tgz` produces `dsh-code-search-0.9.3.tgz` in the repository root.
+4. Install that tarball into your DSH profile with the profile's plugin install flow.
+   Do not edit `lib/` inside the installed copy. The profile must resolve React 19 from
+   the DSH host; the plugin does not ship it.
+5. Point the plugin at a Zoekt node: `code_server({nodeUrl: "https://search.example:7443"})`
+   at runtime, or `nodeUrl` in the profile patch. Runtime address changes from the model
+   require host approval (a model turn is open); from the sidebar page they use the in-page
+   "确认修改" confirmation (`confirmed: true`), because the page bridge has no turn to route
+   approval through. An address supplied by configuration takes effect at startup and logs
+   one `node-configured` warning.
+6. Confirm wiring with `code({text: "pay-center master"})`.
 
 **Result:** the first call returns a `need_repo` card — that is the intended first
 step, not an error.
@@ -79,7 +94,7 @@ investigation separate from another.
 |---|---|---|---|
 | `code` | Locate, search, page, open | `text`, `repo`, `branch`, `query`, `resolutionId`, `optionValue`, `page`, `pageSize`, `taskId`, `ref`, `refs`, `cursor`, `before`, `after` | Card (`need_repo` / `need_branch`), hits with `ref` + `commit`, or file content |
 | `code_alias` | Remember spoken names | `name`, `repoId`, `gitUrl`, `branch`, `replace`, `remove` | Stored alias, `conflict`, `found: false`, or `skipped` rows |
-| `code_server` | Inspect or change the node | `nodeUrl`, `reset`, `stats` | Address with `source`, TLS mode, or process counters |
+| `code_server` | Inspect or change the node | `nodeUrl`, `reset`, `stats`, `confirmed` | Address with `source`, TLS mode, or process counters |
 
 ## Status words
 
@@ -94,7 +109,7 @@ investigation separate from another.
 | `invalid` | Fix the field named in `field` / `expected`, then retry. |
 | `expired` | Cursor, ref, or card lease is gone. Start a fresh search. |
 | `not_found` | The node has no repositories at all. Check the node address. |
-| `denied` | The host refused an address change; the old address is unchanged. |
+| `denied` | The host refused an address change (or the change came without confirmation); the old address is unchanged. |
 | `unavailable` | Transport failure or unreachable node. Check node, VPN, DNS; only this case allows the gateway. |
 | `error` | The node answered with a failure, or the budget ran out. Keep `requestId`; narrow the scope. |
 | `aborted` | The caller cancelled. Do not retry on your own. |
@@ -103,12 +118,17 @@ investigation separate from another.
 
 | Key | Default | Effect |
 |---|---|---|
-| `nodeUrl` | empty | Zoekt node base address. Changing it needs host approval; `code_server({reset: true})` clears it. |
+| `nodeUrl` | empty | Zoekt node base address. Model calls change it through host approval, page calls through the in-page confirmation; `code_server({reset: true})` clears it. |
 | `tlsVerify` | `false` | `false` accepts self-signed nodes and logs one `insecure-transport` warning; `true` verifies certificates. |
-| `asyncIndexing` | `true` | `true` returns `indexing` immediately; `false` waits through sync-then-retry, bounded to 20 / 25 / 15 seconds. |
+| `asyncIndexing` | `true` | `true` returns `indexing` immediately; `false` waits through sync-then-retry, bounded to 40 / 50 / 25 seconds. |
 
 Local state: `code-search/node.json` and `code-search/aliases.json` under the DSH home,
 written atomically. Rows the plugin cannot read are skipped and counted.
+
+Session state — `taskId` buckets, confirmed-target tickets, `f_` refs, `q_` cursors and
+pending cards — lives in process memory only. Restarting DSH or reloading the plugin
+expires everything the earlier session issued; the session log still shows the tokens,
+so re-run the search instead of replaying them.
 
 ## Troubleshooting
 
@@ -123,10 +143,10 @@ card with one of its `optionValue`s; re-typing the phrase produces the same card
 failing. Wait 60 seconds and repeat once; an `error` reply carries the node reason and
 `requestId`.
 
-**`expired` on a ref or cursor** — refs live 30 minutes, cursors 10 minutes. Re-run the
-search; do not replay the token.
+**`expired` on a ref or cursor** — refs live 30 minutes, cursors 10 minutes, and a
+plugin restart drops all of them. Re-run the search; do not replay the token.
 
-**`error` with `BUDGET_EXHAUSTED`** — the 65-second budget ran out. Retry once with a
+**`error` with `BUDGET_EXHAUSTED`** — the 120-second budget ran out. Retry once with a
 narrower request rather than firing several calls.
 
 **Nothing matches** — pass `text` as repository and branch words only, not a whole
@@ -138,6 +158,7 @@ sentence. A miss falls back to the full repository list.
 npm install
 npm run verify        # typecheck, tests, build, perf guard, tarball check
 npm run pack:tgz
+DSH_SDK_NODE_MODULES=<dir with @deepseek-ai/dsh-tools> npm run smoke:host
 ```
 
 `npm run pack:prune` lists stale packs; only `--apply` deletes. Module layout, release
@@ -153,3 +174,20 @@ rules: [AGENTS.md](AGENTS.md).
   [async indexing](docs/adr/0003-async-indexing.md),
   [execution budget](docs/adr/0004-execution-budget.md),
   [branch trust boundary](docs/adr/0005-branch-trust-boundary.md)
+
+## Known boundaries
+
+- **Session state is in memory.** Refs, cursors, tickets and pending cards do not survive
+  a restart or a plugin reload; re-derive them from a fresh search.
+- **TLS is not verified by default.** Self-signed nodes are accepted with one
+  `insecure-transport` warning; set `tlsVerify: true` to enforce certificates. A
+  non-loopback `http:` node additionally logs `plaintext-transport`. The default is a
+  recorded decision, not an oversight (`docs/adr/0001-default-insecure-tls.md`).
+- **Chinese-only UI copy.** The sidebar page and the tool descriptions ship hard-coded
+  Chinese strings. The package does carry host-read metadata in `locale/en.json` and
+  `locale/zh.json` (plugin title and description only), plus `assets/icon.svg`; that is
+  the whole localisation surface — the page itself has no i18n layer.
+
+## License
+
+[Apache-2.0](LICENSE) © 2026 刘帅卓。商标不在本许可范围内。

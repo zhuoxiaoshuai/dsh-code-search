@@ -2,6 +2,100 @@
 
 本文件从 0.5.68 起记录；0.5.0–0.5.31 没有可追溯的代码历史，对应构建产物已在 0.7.1 清理。
 
+## 0.9.3 — 2026-12-15
+
+修侧栏页改地址必然失败：页面桥调用 `code_server({nodeUrl})` 一直回 `status: error` + UNKNOWN。
+
+### 根因
+- 宿主审批要求调用处在未结束的对话回合内。页面桥走 `ctx.tools.execute` 时**不带 agent**，`approval.request()` 会直接抛 `outside an open turn`；`dsh-tools` 自己的 `serviceAsk` 对无 agent 的调用也是判 `APPROVAL_UNAVAILABLE`。异常冒到 `execute` 的 catch 后被 `describe()` 归为 UNKNOWN，于是页面只拿到一句「没有更多可用的原因信息」。
+
+### 修复
+- `approveNodeChange` 先判 `execution.agent`：没有 agent 直接回 `outside-turn`，不再调 `approval.request`；`request()` 抛错也在这里吞掉（`outside-turn` / `unavailable`），并留一条 `node-approval-failed` WARN（带原始 message）。异常不再冒到工具层变成 UNKNOWN。
+- 页面改地址改成页内二次确认：`code_server` 新增 `confirmed` 参数，页面点「确认修改」后才带 `confirmed: true`；工具侧只对**无 agent 的调用**认这个标记，并留一条 `node-changed-in-page` WARN（含目标地址、TLS 模式）。模型调用即使传 `confirmed: true` 也必须过宿主审批。
+- 缺确认的页面写入回 `denied`，并说明「在页面里点确认修改」或「在对话里让 AI 调 `code_server`」，地址保持原值。
+
+### 说明
+- 审批口头径不变：`allowed-once` 才落盘，`denied` / `cancelled` / `unavailable` 都保持原值。
+- 页面新增披露行：目标地址、会发什么（仓库名与源码）、证书是否校验；非环回的明文 http 仍单独提示。
+- 补 4 条测试：页面缺确认被拒且不碰审批、页面确认后写入并留 WARN、`confirmed` 不能替模型跳过审批、审批抛错回 `denied` 而不是 UNKNOWN。
+- `smoke:host` 同步改成覆盖两条来源（页面无确认被拒 → 页面确认写入 → 模型调用过审批 → 页面确认清除），在桌面版 0.3.0-rc.1 的 `dsh-tools@0.3.0-rc.1` 上跑通；`package.check` 的 tarball 清单加入 ADR-0006。
+
+## 0.9.2 — 2026-12-15
+
+修一处安全可见性错误，并把清单元数据补到宿主真正读取的字段上。
+
+### 修复
+- 侧栏页 TLS 回显按布尔判断，而 `code_server` 回的是 `'verify' | 'insecure'`：字符串 `'insecure'` 恒为真，默认不校验证书的节点会被显示成「校验证书」。改为 `tlsText()` 只认两个字面值，`contracts.ts` 的字段类型同步从 `boolean` 改成 `'verify' | 'insecure'`。
+- 这个分支此前没有测试覆盖；补一条：布尔值、大小写变体、`undefined` 都必须落到 `undefined`，不许再被当成「已校验」。
+
+### 变更
+- 兼容区间改两段式 `>=0.2.2-rc.2 <0.3.0 || >=0.3.0-0 <0.4.0`（peer 同理）。单段 `>=0.2.2-rc.2 <0.4.0` 在标准 semver 下收不到 `0.3.0-rc.1`——预发布版本只有在区间内含同号预发布比较符时才匹配。宿主侧靠 `includePrerelease` 侥幸通过，npm/pnpm 的 peer 校验会报 unmet。
+- 清单元数据补齐宿主实际读取的字段：`locale/en.json`、`locale/zh.json`（`{"meta":{"title","description"}}`）、`assets/icon.svg`；`exports` 增加 `./locale/*.json`，根 `icon` 指向图标。依据是 app-boot 的 `readPluginMeta`：读 `<pkg>/locale/*.json` 与根 `icon`，图标限 SVG/PNG/JPEG/WebP 且 ≤256 KiB。
+- `scripts/sdk-smoke.mjs` 接入 `npm run smoke:host`（仍需 `DSH_SDK_NODE_MODULES` 指向宿主依赖目录）。
+
+### 说明
+- 0.9.1 未单独记录，只有版本号推进，改动并入本节。
+- `readPluginMeta` 只读 `meta.title` / `meta.description`，没有 `detail` 字段；清单里不要再补宿主不认的键。
+
+## 0.9.0 — 2026-12-15
+
+发版阻塞项收敛：安装链路、兼容声明与文档口径。节点契约、13 个状态词、预算分层与页面行为均未改。
+
+### 修复
+- 删除 `dependencies` 里的自引用（`file:D:/dev-cache/…/dsh-code-search-0.8.0.tgz`）。源码从未 `import` 本包，它只会让干净机器安装失败，并把 `node_modules` 钉在 0.8.0 副本上。
+- `vendor/dsh-plugin-kit-0.3.2.tgz` 纳入版本库。`.gitignore` 里早有放行规则，但文件从未 `git add`，换机后 `npm install` 必失败。
+- `test/package.check.mjs` 补三类断言：`file:` 依赖必须存在且被 git 跟踪；tarball 清单必须含 `docs/`；README 相对链接必须在包内可达。原先「断言 `engines.dsh === undefined`」反转为「断言等于声明值」。
+- 启动日志补两条 WARN：地址来自配置（启动即生效、未经人工审批）、非环回地址使用明文 http。默认行为与 ADR-0001 不变。
+
+### 变更
+- `engines.node` 由 `>=18.17` 提到 `>=22.23.2`（实测基线）；esbuild target 随之从 `node18` 变 `node22`。
+- 新增 `engines.dsh: ">=0.2.2-rc.2 <0.4.0"`；peer `@deepseek-ai/dsh-tools` 由 `*` 收紧为 `>=0.2.3-alpha.2 <0.4.0`。
+- devDependencies 对齐宿主：`@deepseek-ai/dsh-tools` / `dsh-agent` / `dsh-session` 等切到 `^0.3.0-rc.1`，cordis 切到 `^4.2.0`。桌面版 0.3.0-rc.1 的加载冒烟记录见 `docs/development.md`。
+- `docs/` 与 `AGENTS.md` 进入发布包，README 里的相对链接不再指向包外。
+- 侧栏页主按钮改用 `--dsw-alias-brand-primary` / `--dsw-alias-label-primary-inverted`，`#0f766e` 只作兜底。
+
+### 说明
+- 0.8.8–0.8.9 未单独记录，改动并入本节；0.8.x 的侧栏页、工具桥与 workset 字段在 0.8.0 条目下已有描述。
+- 根目录遗留的 0.7.12 / 0.8.6 tgz 已清理，只保留最近一个历史包。
+
+## 0.8.7 — 2026-12-15
+
+同步模式（`asyncIndexing: false`）的三段预算同步上调；异步模式与节点契约不受影响。
+
+### 变更
+- `blockingSearchTimeoutMs` 20 → 40 秒、`blockingSyncTimeoutMs` 25 → 50 秒、`blockingRetryTimeoutMs` 15 → 25 秒，合计 115 秒，仍短于 120 秒执行预算。
+- `test/contracts.test.mjs` 的三段合计断言同步改为 115 秒。
+
+## 0.8.6 — 2026-12-15
+
+节点时限整体上调，预算分层不变；节点契约、参数集与状态词均未改。
+
+### 变更
+- `searchTimeoutMs` 65 → 120 秒，`toolTimeoutMs` 75 → 130 秒（仍保留 10 秒收尾），`syncTimeoutMs` 90 → 180 秒；同步模式三段仍为 20 / 25 / 15 秒（合计 60 秒）。
+- 页面工具桥 `TOOL_BRIDGE_TIMEOUT_MS` 80 → 140 秒，保证长于 `toolTimeoutMs`，页面验收不再先于工具超时。
+- 同步更新 `test/contracts.test.mjs`、`test/matches.test.mjs`、`test/cancellation.test.mjs` 与 ADR-0004 的数字。
+
+## 0.8.0 — 2026-12-14
+
+从 host-only 工具插件扩展为同一个 DSH 插件内的「三个工具 + 原生客户端页面」；节点契约、`code` 参数集与 13 个状态词均未改。
+
+### 新增
+- **DSH 侧栏「代码检索」页**：原生 React 页面，覆盖目标确认、代码检索、按 `ref` 打开、`code_server` / `code_alias` 只读查看、节点地址保存/清除和页面级验收；页面所有业务动作都走已注册工具。
+- **通用工具桥**：`POST /plugins/code-search/tool`，只接受 `{name,args}` 且只允许 `code` / `code_server` / `code_alias`；`auth: 'required'`，64KB 请求体、2MB 响应体、30 秒读体超时。桌面 `dsh-app://` 请求直接走 `ctx.webServer.register`，不再使用 kit 的 `registerJsonRoute`。
+- **请求/返回值同屏**：页面顶部固定显示最近一次调用的请求值与完整返回值，回包日志与验收步骤也保留每一步 request/response，排障时能直接对上工具契约。
+- **节点地址可读可改**：读 `code_server {}` 不需要审批；保存地址或 `reset:true` 仍必须过 `ctx.approval`，被拒绝或没有审批方时地址保持原值。
+- **页面只留一处原始回包**：目标页去掉与「最近一次调用」重复的内部状态 JSON；别名改为紧凑列表（名字、分支、仓库地址），写别名仍只在工具层做。
+
+### 工程
+- 新增 `src/client/`、`scripts/build-client.mjs`、`lib/client.js`；React 以 peer dependency 交给宿主模块表，插件 bundle 不打包 React。
+- `package.json` 增加 `./client` export、`dsh.client` manifest、`pluginKit` 页面声明与 `build:client` 脚本。
+- `test/package.check.mjs` 改为校验 host + client 双产物：client bundle 通过 `window.__ModuleLoader__` 注册、不打包 react-dom，tarball 含 `lib/client.js` 与 map；host bundle 仍不得出现 client/connection 痕迹。
+- 测试 241 项全绿；`npm run pack:check` 通过。
+
+### 已知边界
+- 换节点需要 DSH 宿主审批；页面没有 Agent 时审批方是否可用取决于宿主，不可用时 `code_server` 回 `denied` 且地址不变。
+- 页面验收只覆盖当前节点与页面链路，不替代 `npm test`、`npm run pack:check` 和真实模型 headless 会话。
+
 ## 0.7.4 — 2026-12-06
 
 结构收敛与上下文预算；节点契约、`code` 参数集与 13 个状态词均未改。

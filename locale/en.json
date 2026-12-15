@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Code Search",
+    "description": "Resolve a repository and branch, search code through a Zoekt node, and open files at the pinned commit."
+  }
+}
