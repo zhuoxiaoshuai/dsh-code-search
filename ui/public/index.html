@@ -1,0 +1,1611 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsh-code-search · 代码搜索工作台</title>
+<style>
+:root{
+  --page:#e9eeed;
+  --bg:#fbfcfb;
+  --panel:#f2f5f4;
+  --panel-2:#e9eeec;
+  --border:rgba(16,32,31,.10);
+  --border-strong:rgba(16,32,31,.18);
+  --ink-1:#10201f;
+  --ink-2:#3e4d4b;
+  --ink-3:#5f6f6c;
+  --accent:#176c6b;
+  --accent-soft:rgba(23,108,107,.10);
+  --accent-2:#c4633f;
+  --on-accent:#fff;
+  --up:#2f7a55;
+  --down:#b53a32;
+  --warn:#a97618;
+  --info:#2f5d8a;
+  --neutral:#6b7b78;
+  --sans:"Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  --display:"Segoe UI Variable Display","Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  --mono:"Cascadia Code","SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  --serif:Georgia,"Times New Roman",serif;
+  --radius:2px;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--page);color:var(--ink-1);font-family:var(--sans);font-size:13px;line-height:1.55;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+::selection{background:var(--accent-soft);color:var(--ink-1)}
+.app{display:grid;grid-template-columns:232px minmax(0,1fr);height:100vh;overflow:hidden}
+.rail{background:#f4f7f6;border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
+.brand{display:flex;gap:10px;align-items:flex-start;padding:24px 22px 20px}
+.brand-mark{width:26px;height:26px;flex:none;display:grid;place-items:center;border:1px solid var(--border-strong);border-radius:var(--radius);color:var(--accent);background:var(--bg)}
+.brand-mark svg{width:18px;height:18px}
+.brand-name{font-family:var(--display);font-size:17px;font-weight:650;letter-spacing:.01em;line-height:1.05}
+.brand-name i{font-family:var(--serif);font-style:italic;font-weight:400;color:var(--accent)}
+.brand-sub{margin-top:5px;font-family:var(--mono);font-size:10px;letter-spacing:.11em;text-transform:uppercase;color:var(--ink-3)}
+.rail-sep{height:1px;background:var(--border);margin:0 20px}
+.rail-label{padding:18px 22px 7px;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3)}
+.nav{display:flex;flex-direction:column;gap:2px;padding:0 10px}
+.nav-item{display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:9px;height:36px;padding:0 12px;border:0;background:transparent;border-radius:var(--radius);text-align:left;color:var(--ink-2)}
+.nav-item:hover{background:rgba(16,32,31,.04);color:var(--ink-1)}
+.nav-item.active{background:var(--accent-soft);color:var(--accent)}
+.nav-ico{display:grid;place-items:center;color:currentColor}
+.nav-ico svg{width:17px;height:17px;opacity:.9}
+.nav-label{font-size:13px;font-weight:520;letter-spacing:.01em}
+.nav-count{font-family:var(--mono);font-size:10px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.nav-item.active .nav-count{color:var(--accent)}
+.rail-foot{margin-top:auto;padding:14px 14px 18px;border-top:1px solid var(--border)}
+.node-chip{display:flex;align-items:center;gap:8px;padding:10px 9px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg)}
+.pulse{width:7px;height:7px;border-radius:50%;background:var(--up);box-shadow:0 0 0 3px rgba(47,122,85,.10);flex:none}
+.pulse.warn{background:var(--warn);box-shadow:0 0 0 3px rgba(169,118,24,.12)}
+.pulse.bad{background:var(--down);box-shadow:0 0 0 3px rgba(181,58,50,.12)}
+.node-chip-text{min-width:0}
+.node-chip-text b{display:block;font-size:11.5px;font-weight:600;line-height:1.3}
+.node-chip-text span{display:block;font-family:var(--mono);font-size:9.5px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
+.rail-meta{padding:11px 4px 0;font-family:var(--mono);font-size:9.5px;color:var(--ink-3);display:flex;justify-content:space-between;gap:8px}
+.main{display:grid;grid-template-rows:56px minmax(0,1fr) 30px;min-width:0;min-height:0;background:var(--page)}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 28px;background:rgba(233,238,237,.88);border-bottom:1px solid var(--border);backdrop-filter:blur(8px);z-index:5}
+.crumbs{display:flex;align-items:center;gap:9px;min-width:0;font-size:12px;color:var(--ink-3)}
+.crumbs .sep{color:var(--border-strong)}
+#crumbSection{color:var(--ink-2)}
+.crumb-target{font-family:var(--mono);font-size:11.5px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:340px}
+.crumb-target em{font-style:normal;color:var(--accent)}
+.top-actions{display:flex;align-items:center;gap:8px;flex:none}
+.node-state{display:inline-flex;align-items:center;gap:7px;font-size:11px;color:var(--ink-3);padding-right:6px}
+.node-state .pulse{width:6px;height:6px}
+.btn{height:29px;padding:0 11px;border:1px solid var(--border);background:var(--bg);border-radius:var(--radius);font-size:12px;display:inline-flex;align-items:center;gap:7px;color:var(--ink-2);white-space:nowrap}
+.btn:hover{border-color:var(--border-strong);color:var(--ink-1)}
+.btn svg{width:14px;height:14px}
+.btn-primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn-primary:hover{background:#125c5b;border-color:#125c5b;color:#fff}
+.btn-ghost{border-color:transparent;background:transparent}
+.btn-ghost:hover{background:rgba(16,32,31,.05);border-color:transparent}
+.btn-quiet{border-color:transparent;background:transparent;color:var(--ink-3);padding:0 7px}
+.btn-quiet:hover{color:var(--ink-1);background:rgba(16,32,31,.04)}
+.count{font-family:var(--mono);font-size:10px;min-width:16px;text-align:center;padding:1px 4px;border:1px solid var(--border);border-radius:var(--radius);color:var(--ink-3);background:var(--bg)}
+.content{overflow-y:auto;overflow-x:hidden;min-height:0;padding:30px 36px 56px;scrollbar-gutter:stable}
+.wrap{max-width:1280px;margin:0 auto}
+.statusbar{display:flex;align-items:center;gap:12px;padding:0 28px;border-top:1px solid var(--border);background:#f4f7f6;font-family:var(--mono);font-size:10px;color:var(--ink-3);white-space:nowrap;overflow:hidden}
+.statusbar .spring{flex:1}
+.statusbar .last{overflow:hidden;text-overflow:ellipsis}
+.statusbar .keys{color:var(--ink-3);opacity:.85}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:28px;margin-bottom:24px}
+.page-head .head-copy{min-width:0}
+.page-title{font-family:var(--display);font-size:34px;font-weight:640;letter-spacing:-.02em;line-height:1.1;margin:0}
+.page-lede{margin:10px 0 0;font-size:13px;color:var(--ink-2);max-width:64ch}
+.page-actions{display:flex;gap:8px;align-items:center;flex:none;padding-bottom:2px}
+.kicker{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 12px}
+.hero{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(300px,.65fr);gap:34px;align-items:end;padding:4px 0 30px}
+.hero h1{font-family:var(--display);font-size:40px;line-height:1.1;letter-spacing:-.025em;font-weight:640;margin:0}
+.hero .lede{margin:16px 0 0;font-size:13.5px;line-height:1.7;color:var(--ink-2);max-width:46ch}
+.hero-actions{display:flex;gap:8px;margin-top:22px}
+.hero-aside{display:flex;flex-direction:column;gap:10px}
+.target-block{border-top:1px solid var(--border-strong);padding-top:12px;min-height:122px}
+.target-block .micro,.micro{font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3)}
+.target-name{display:flex;align-items:baseline;gap:8px;margin-top:4px}
+.target-name b{font-family:var(--display);font-size:24px;font-weight:640;letter-spacing:-.01em;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.target-empty{margin-top:7px;padding:12px;border:1px dashed var(--border-strong);border-radius:var(--radius);color:var(--ink-3);font-size:12px}
+.target-meta{margin-top:7px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.branch-pill{font-family:var(--mono);font-size:10.5px;color:var(--accent);background:var(--accent-soft);border-radius:999px;padding:2px 8px;white-space:nowrap}
+.task-pill{font-family:var(--mono);font-size:9.5px;color:var(--ink-3);border:1px solid var(--border);border-radius:var(--radius);padding:2px 6px;white-space:nowrap}
+.node-block{border-top:1px solid var(--border);padding-top:11px}
+.node-line{display:flex;align-items:center;gap:8px;margin-top:5px}
+.node-url{font-family:var(--mono);font-size:11px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.node-sub{display:flex;gap:12px;margin-top:5px;font-size:10.5px;color:var(--ink-3)}
+.node-sub span{font-family:var(--mono)}
+.spark{display:block;margin-top:9px;width:100%;height:32px}
+.spark-empty{font-size:10px;color:var(--ink-3);margin-top:8px}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--border-strong);border-bottom:1px solid var(--border);margin-bottom:30px}
+.metric{padding:17px 18px 15px;border-right:1px solid var(--border);min-width:0}
+.metric:last-child{border-right:0}
+.metric-label{font-size:10.5px;color:var(--ink-3);display:flex;align-items:center;gap:6px}
+.metric-num{font-family:var(--serif);font-size:42px;line-height:1.05;letter-spacing:-.02em;margin-top:5px;font-variant-numeric:tabular-nums}
+.metric-num.small{font-family:var(--display);font-size:24px;font-weight:620;letter-spacing:-.01em;padding-top:8px}
+.metric-note{margin-top:3px;font-size:10.5px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.overview-grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(280px,.55fr);gap:28px;margin-bottom:30px}
+.panel{border-top:1px solid var(--border-strong);padding-top:12px;min-width:0}
+.panel-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px}
+.panel-head h2{font-size:12px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;margin:0;color:var(--ink-2)}
+.panel-head .aside{font-size:10.5px;color:var(--ink-3)}
+.call-list{display:flex;flex-direction:column}
+.call-row{display:grid;grid-template-columns:56px minmax(0,1fr) 92px 48px;gap:10px;align-items:center;padding:9px 4px;border-bottom:1px solid var(--border);border-radius:var(--radius);background:transparent;border-left:0;border-right:0;border-top:0;text-align:left;width:100%}
+.call-row:hover{background:rgba(16,32,31,.035)}
+.call-row:last-child{border-bottom:0}
+.call-time{font-family:var(--mono);font-size:9.5px;color:var(--ink-3)}
+.call-args{font-family:var(--mono);font-size:10.5px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.call-ms{font-family:var(--mono);font-size:9.5px;color:var(--ink-3);text-align:right}
+.empty-line{padding:22px 4px;color:var(--ink-3);font-size:12px;border-bottom:1px solid var(--border)}
+.contract-mini .ring-row{display:flex;align-items:center;gap:14px;padding:6px 0 2px}
+.ring{width:54px;height:54px;border-radius:50%;background:conic-gradient(var(--accent) 0 var(--pct,0%),var(--panel-2) var(--pct,0%) 100%);display:grid;place-items:center;flex:none}
+.ring-inner{width:42px;height:42px;border-radius:50%;background:var(--bg);display:grid;place-items:center;font-family:var(--serif);font-size:15px}
+.ring-copy b{display:block;font-size:12.5px;font-weight:600}
+.ring-copy span{display:block;font-size:10.5px;color:var(--ink-3);margin-top:3px}
+.contract-mini .btn{margin-top:12px}
+.dist{margin-top:30px;border-top:1px solid var(--border-strong);padding-top:12px}
+.dist-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
+.dist-head h2{font-size:12px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;margin:0;color:var(--ink-2)}
+.dist-head span{font-size:10.5px;color:var(--ink-3)}
+.dist-bar{display:flex;height:8px;border-radius:1px;overflow:hidden;background:var(--panel-2)}
+.dist-seg{height:100%;min-width:2px}
+.dist-legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:9px;font-size:10.5px;color:var(--ink-3)}
+.dist-legend i{display:inline-block;width:6px;height:6px;border-radius:1px;margin-right:5px;vertical-align:1px}
+/* tables */
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.field{display:flex;align-items:center;gap:8px;height:32px;padding:0 10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);min-width:220px}
+.field svg{width:14px;height:14px;color:var(--ink-3);flex:none}
+.field input{border:0;outline:0;background:transparent;width:100%;min-width:0;font-size:12px}
+.field input::placeholder{color:#8b9996}
+.toolbar-right{display:flex;align-items:center;gap:8px;flex:none}
+.toolbar-note{font-family:var(--mono);font-size:9.5px;color:var(--ink-3)}
+.table{border-top:1px solid var(--border-strong)}
+.table-head{display:grid;gap:14px;padding:8px 4px;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);align-items:center}
+.repo-head{grid-template-columns:38px minmax(150px,.9fr) minmax(220px,1.3fr) 116px 82px 104px}
+.repo-row{display:grid;grid-template-columns:38px minmax(150px,.9fr) minmax(220px,1.3fr) 116px 82px 104px;gap:14px;align-items:center;padding:11px 4px;border-bottom:1px solid var(--border);background:transparent;width:100%;text-align:left;border-left:0;border-right:0;border-top:0}
+.repo-row:hover{background:rgba(16,32,31,.035)}
+.row-idx{font-family:var(--mono);font-size:10px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.repo-name{font-size:13px;font-weight:620;display:flex;align-items:center;gap:7px;min-width:0}
+.repo-name b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge{font-size:9px;font-weight:500;padding:1px 6px;border-radius:999px;background:var(--accent-soft);color:var(--accent);white-space:nowrap}
+.badge.neutral{background:rgba(16,32,31,.055);color:var(--ink-3)}
+.repo-path{font-family:var(--mono);font-size:10px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.branch-cell{min-width:0}
+.branch-cell b{font-family:var(--mono);font-size:11px;font-weight:500;color:var(--ink-2)}
+.branch-cell span{display:block;font-size:9.5px;color:var(--ink-3);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.date-cell{font-family:var(--mono);font-size:10px;color:var(--ink-3);white-space:nowrap}
+.row-action{justify-self:end}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 4px;font-size:10.5px;color:var(--ink-3)}
+.pager .btns{display:flex;gap:6px}
+.empty{padding:44px 20px;border:1px dashed var(--border-strong);border-radius:var(--radius);text-align:center;color:var(--ink-3);background:rgba(251,252,251,.45)}
+.empty .empty-ico{width:34px;height:34px;margin:0 auto 12px;display:grid;place-items:center;border:1px solid var(--border);border-radius:var(--radius);color:var(--accent);background:var(--bg)}
+.empty .empty-ico svg{width:18px;height:18px}
+.empty b{display:block;color:var(--ink-2);font-size:13px;font-weight:600;margin-bottom:4px}
+.empty p{margin:0;font-size:12px;max-width:52ch;margin-inline:auto}
+.empty .btn{margin-top:14px}
+.empty .e2e-code{text-align:left;max-width:620px;margin:14px auto 0}
+.loading{padding:26px 12px;color:var(--ink-3);font-family:var(--mono);font-size:10.5px}
+.loading:after{content:"";display:inline-block;width:18px;height:1px;background:var(--accent);margin-left:8px;vertical-align:3px;animation:load 1.1s linear infinite}
+@keyframes load{0%{transform:scaleX(.1);transform-origin:left}50%{transform:scaleX(1);transform-origin:left}100%{transform:scaleX(.1);transform-origin:right}}
+/* branches */
+.repo-strip{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:22px}
+.repo-strip .btn{height:28px;font-family:var(--mono);font-size:10.5px}
+.resolution{border:1px solid var(--border);background:var(--bg);border-radius:var(--radius);padding:14px 16px;margin-bottom:18px}
+.resolution-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.resolution-q{margin:9px 0 12px;font-size:12.5px;color:var(--ink-2)}
+.option-row{display:flex;flex-wrap:wrap;gap:6px}
+.option{height:28px;padding:0 9px;border:1px solid var(--border);border-radius:999px;background:var(--panel);font-family:var(--mono);font-size:10.5px;color:var(--ink-2);display:inline-flex;align-items:center;gap:6px}
+.option:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.option b{font-weight:600}
+.branch-head{grid-template-columns:minmax(200px,1.4fr) 90px 92px 84px}
+.branch-row{display:grid;grid-template-columns:minmax(200px,1.4fr) 90px 92px 84px;gap:12px;align-items:center;padding:9px 4px;border-bottom:1px solid var(--border)}
+.branch-name{font-family:var(--mono);font-size:11px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.branch-name .prefix{color:#8a9996}
+.branch-name b{font-weight:600;color:var(--ink-1)}
+.branch-src{font-size:9.5px;color:var(--ink-3)}
+/* search */
+.target-line{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:9px 0 16px;border-bottom:1px solid var(--border);margin-bottom:16px;font-size:11.5px;color:var(--ink-3)}
+.target-line b{color:var(--ink-1);font-weight:650}
+.target-line .branch-pill{margin-left:2px}
+.target-line .link{margin-left:auto}
+.link{border:0;background:transparent;color:var(--accent);font-size:11px;padding:2px 0}
+.link:hover{text-decoration:underline;text-underline-offset:3px}
+.query-bar{display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:10px;height:56px;padding:0 7px 0 16px;background:var(--bg);border:1px solid var(--border-strong);border-radius:var(--radius);transition:border-color .15s ease}
+.query-bar:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.query-bar svg{width:17px;height:17px;color:var(--ink-3)}
+.query-bar input{border:0;outline:0;background:transparent;font-family:var(--mono);font-size:14px;min-width:0}
+.query-bar input::placeholder{color:#8b9996;font-family:var(--sans);font-size:12.5px}
+.query-hints{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:9px;font-size:10.5px;color:var(--ink-3)}
+.hint-chip{border:1px solid var(--border);background:transparent;border-radius:999px;padding:2px 8px;font-family:var(--mono);font-size:9.5px;color:var(--ink-3)}
+.hint-chip:hover{border-color:var(--accent);color:var(--accent)}
+.query-hints .sep{color:var(--border-strong);margin:0 2px}
+.result-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin:24px 0 8px;padding-top:14px;border-top:1px solid var(--border-strong)}
+.result-count{font-family:var(--display);font-size:21px;font-weight:640;letter-spacing:-.01em}
+.result-count small{font-family:var(--sans);font-size:10.5px;font-weight:400;color:var(--ink-3);margin-left:7px;letter-spacing:0}
+.result-actions{display:flex;align-items:center;gap:9px}
+.hit{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;padding:11px 4px 12px;border-bottom:1px solid var(--border);background:transparent;border-left:0;border-right:0;border-top:0;width:100%;text-align:left;align-items:center}
+.hit:hover{background:rgba(16,32,31,.035)}
+.hit-main{min-width:0}
+.hit-path{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hit-path .dir{color:#8a9996}
+.hit-path b{font-weight:600;color:var(--ink-1)}
+.hit-path .line{color:var(--accent);margin-left:2px}
+.preview{font-family:var(--mono);font-size:11.5px;line-height:1.55;color:var(--ink-2);margin:4px 0 0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:pre-wrap;word-break:break-word}
+.hit-side{display:flex;align-items:center;gap:7px}
+.commit{font-family:var(--mono);font-size:9.5px;color:var(--ink-3);padding:2px 5px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg)}
+.ref-chip{font-family:var(--mono);font-size:9.5px;color:var(--accent);background:var(--accent-soft);padding:2px 6px;border-radius:var(--radius)}
+.icon-btn{width:26px;height:26px;display:inline-grid;place-items:center;border:1px solid transparent;border-radius:var(--radius);background:transparent;color:var(--ink-3)}
+.icon-btn:hover{color:var(--ink-1);border-color:var(--border);background:var(--bg)}
+.icon-btn svg{width:14px;height:14px}
+.banner{display:flex;gap:11px;align-items:flex-start;padding:12px 14px;border:1px solid var(--border);border-left:2px solid var(--neutral);border-radius:var(--radius);background:var(--bg);margin:14px 0}
+.banner.warn{border-left-color:var(--warn);background:#fbf7ed}
+.banner.bad{border-left-color:var(--down);background:#fbf1ef}
+.banner.info{border-left-color:var(--info);background:#f0f4f8}
+.banner .banner-ico{color:currentColor;margin-top:1px;flex:none}
+.banner .banner-ico svg{width:15px;height:15px}
+.banner-title{font-size:12px;font-weight:600;color:var(--ink-1)}
+.banner-body{font-size:11.5px;color:var(--ink-2);margin-top:2px;line-height:1.55}
+.banner-next{font-family:var(--mono);font-size:9.5px;color:var(--ink-3);margin-top:5px;word-break:break-word}
+.banner-actions{display:flex;gap:6px;margin-top:8px}
+.banner .mono{font-family:var(--mono);font-size:9.5px;color:var(--ink-3)}
+/* open */
+.ref-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-bottom:14px}
+.ref-bar .field{height:38px;min-width:0}
+.open-meta{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:11px 14px;border:1px solid var(--border);border-bottom:0;background:var(--panel);border-radius:var(--radius) var(--radius) 0 0;font-family:var(--mono);font-size:10px;color:var(--ink-3)}
+.open-meta b{color:var(--ink-1);font-weight:600}
+.open-meta .commit-full{color:var(--ink-2);word-break:break-all}
+.open-meta .commit-short{display:none;color:var(--ink-2)}
+.meta-spring{flex:1}
+.window-controls{display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--ink-3)}
+.window-controls input{width:46px;height:26px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);font-family:var(--mono);font-size:10px;text-align:center}
+.budget{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:9.5px;color:var(--ink-3)}
+.budget-track{width:84px;height:4px;background:var(--panel-2);border-radius:1px;overflow:hidden}
+.budget-fill{height:100%;background:var(--accent)}
+.code-box{border:1px solid var(--border);border-radius:0 0 var(--radius) var(--radius);background:var(--bg);overflow:auto;max-height:560px}
+.code-table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12px;line-height:1.65}
+.code-table td{padding:0}
+.code-table .ln{width:48px;min-width:48px;text-align:right;padding:0 10px 0 8px;color:#91a09d;user-select:none;border-right:1px solid var(--border);font-size:10.5px;vertical-align:top}
+.code-table .src{padding:0 14px;white-space:pre;color:var(--ink-1);tab-size:2}
+.code-table tr.hit-line td{background:var(--accent-soft)}
+.code-table tr.hit-line .ln{color:var(--accent);font-weight:600}
+.code-box-empty{padding:40px;text-align:center;color:var(--ink-3)}
+.batch{margin-top:24px;border-top:1px solid var(--border);padding-top:14px}
+.batch textarea{width:100%;min-height:74px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);padding:9px 11px;font-family:var(--mono);font-size:10.5px;resize:vertical;outline:0}
+.batch textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.batch-results{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.batch-item{border:1px solid var(--border);border-radius:var(--radius);background:var(--bg)}
+.batch-item-head{display:flex;align-items:center;gap:9px;padding:8px 11px;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:10px;color:var(--ink-3);flex-wrap:wrap}
+.batch-item-head .b-path{color:var(--ink-1);font-weight:600}
+.batch-item pre{margin:0;padding:10px 12px;font-family:var(--mono);font-size:11px;line-height:1.55;color:var(--ink-2);overflow:auto;max-height:180px}
+/* tools */
+.two-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;margin-bottom:30px}
+.panel-box{border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);padding:16px 17px;min-width:0}
+.panel-box h2{font-size:12px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;margin:0;color:var(--ink-2)}
+.panel-box .sub{font-size:10.5px;color:var(--ink-3);margin-top:4px}
+.kv{display:grid;grid-template-columns:108px minmax(0,1fr);gap:9px 12px;margin-top:14px;font-size:11.5px}
+.kv dt{color:var(--ink-3);font-size:10.5px}
+.kv dd{margin:0;font-family:var(--mono);font-size:10.5px;color:var(--ink-2);word-break:break-all;min-width:0}
+.kv dd.plain{font-family:var(--sans);font-size:11.5px}
+.node-form{margin-top:16px;padding-top:13px;border-top:1px solid var(--border)}
+.node-form .field{height:32px;min-width:0;width:100%}
+.node-form select{height:30px;border:1px solid var(--border);background:var(--bg);border-radius:var(--radius);padding:0 7px;font-size:11px;width:100%;margin-top:7px}
+.form-actions{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.warn-note{font-size:10px;color:var(--ink-3);margin-top:7px;line-height:1.5}
+.stats-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
+.stat-cell{border:1px solid var(--border);border-radius:var(--radius);padding:8px 9px}
+.stat-cell .stat-label{font-size:9.5px;color:var(--ink-3)}
+.stat-cell .stat-num{font-family:var(--serif);font-size:20px;line-height:1.2;margin-top:2px}
+.reason-list{margin-top:12px;font-family:var(--mono);font-size:9.5px;color:var(--ink-3);display:grid;gap:4px}
+.reason-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.alias-table{margin-top:12px;border-top:1px solid var(--border)}
+.alias-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--border)}
+.alias-row .a-name{font-size:12px;font-weight:600}
+.alias-row .a-target{font-family:var(--mono);font-size:9.5px;color:var(--ink-3);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.alias-form{margin-top:14px;padding-top:13px;border-top:1px solid var(--border);display:grid;gap:7px}
+.alias-form input,.alias-form select{height:30px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);padding:0 8px;font-size:11px;width:100%}
+.alias-form input:focus,.alias-form select:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.conflict{background:#fbf1ef;border:1px solid rgba(181,58,50,.2);border-radius:var(--radius);padding:9px 10px;font-size:10.5px;color:var(--down);margin-top:7px}
+.alias-feedback{font-size:10.5px;color:var(--ink-3);margin-top:7px;word-break:break-word}
+.ref-manual{margin-top:10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.ref-manual input{height:30px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);padding:0 8px;font-family:var(--mono);font-size:10px;min-width:0}
+/* contracts */
+.summary{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:20px;align-items:center;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);padding:16px 18px;margin-bottom:22px}
+.summary .ring{width:64px;height:64px}
+.summary .ring-inner{width:50px;height:50px;font-size:18px}
+.summary-copy b{display:block;font-size:15px;font-weight:640}
+.summary-copy span{display:block;font-size:11px;color:var(--ink-3);margin-top:4px}
+.summary-meta{text-align:right;font-family:var(--mono);font-size:9.5px;color:var(--ink-3);line-height:1.7}
+.e2e-hero{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:28px;align-items:end;border-top:1px solid var(--border-strong);border-bottom:1px solid var(--border);padding:18px 0 20px;margin-bottom:22px}
+.e2e-tag{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin-bottom:10px}
+.e2e-tag i{width:6px;height:6px;border-radius:50%;background:var(--up);box-shadow:0 0 0 3px rgba(47,122,85,.12)}
+.e2e-hero h2{font-family:var(--display);font-size:28px;line-height:1.18;letter-spacing:-.02em;font-weight:640;margin:0;text-wrap:balance}
+.e2e-lede{margin:10px 0 0;font-size:12.5px;line-height:1.7;color:var(--ink-2);max-width:66ch}
+.e2e-facts{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px}
+.e2e-fact{font-family:var(--mono);font-size:10px;color:var(--ink-2);border:1px solid var(--border);border-radius:999px;padding:3px 9px;background:var(--bg)}
+.e2e-side{text-align:right;font-family:var(--mono);font-size:9.5px;color:var(--ink-3);line-height:1.8;white-space:nowrap}
+.e2e-side b{display:block;font-family:var(--display);font-size:13px;font-weight:640;color:var(--ink-2);margin-bottom:3px}
+.e2e-note{display:grid;grid-template-columns:128px minmax(0,1fr);gap:16px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);padding:13px 15px;margin:0 0 24px}
+.e2e-note b{font-size:11.5px;color:var(--ink-1)}
+.e2e-strip{display:flex;align-items:center;justify-content:space-between;gap:16px;border-left:2px solid var(--up);background:rgba(47,122,85,.06);border-radius:var(--radius);padding:10px 14px;margin:0 0 26px;font-size:11.5px;color:var(--ink-2)}
+.e2e-strip span{display:flex;align-items:center;gap:8px;min-width:0}
+.e2e-strip i{width:6px;height:6px;border-radius:50%;background:var(--up);flex:none}
+.e2e-strip b{font-family:var(--mono);font-size:10px;color:var(--up);font-weight:600}
+.e2e-note p{margin:0;font-size:11.5px;line-height:1.65;color:var(--ink-2)}
+.e2e-list{border-top:1px solid var(--border-strong)}
+.e2e-call{border-bottom:1px solid var(--border)}
+.e2e-call summary{list-style:none;display:grid;grid-template-columns:24px 104px minmax(0,1fr) 220px 16px;gap:10px;align-items:center;padding:10px 4px;cursor:pointer}
+.e2e-call summary::-webkit-details-marker{display:none}
+.e2e-call summary:hover{background:rgba(16,32,31,.035)}
+.e2e-num{font-family:var(--mono);font-size:9.5px;color:var(--ink-3);text-align:right}
+.e2e-tool{font-family:var(--mono);font-size:10.5px;font-weight:600;color:var(--accent)}
+.e2e-args{font-family:var(--mono);font-size:10px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.e2e-preview{font-size:10.5px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+.e2e-call .check-caret{color:var(--ink-3);display:grid;place-items:center}
+.e2e-call .check-caret svg{width:12px;height:12px}
+.e2e-call[open] .check-caret{transform:rotate(90deg)}
+.e2e-body{padding:2px 4px 14px 38px}
+.e2e-body .json-grid{grid-template-columns:1fr 1.35fr}
+.e2e-final{border-top:1px solid var(--border-strong);padding-top:14px;margin-top:28px}
+.e2e-final .micro{margin-bottom:7px}
+.e2e-final blockquote{margin:0;padding:12px 15px;border-left:2px solid var(--accent);background:var(--bg);font-size:12px;line-height:1.75;color:var(--ink-2)}
+.e2e-repro{margin-top:24px}
+.e2e-repro h2{font-size:11px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);margin:0 0 5px}
+.e2e-repro p{margin:0 0 10px;font-size:11.5px;color:var(--ink-3)}
+.e2e-code{border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);padding:11px 13px;font-family:var(--mono);font-size:10px;line-height:1.8;color:var(--ink-2);white-space:pre-wrap;word-break:break-word;margin:0}
+.check-group{margin-top:24px}
+.check-group-head{display:flex;align-items:baseline;gap:8px;margin-bottom:7px}
+.check-group-head h2{font-size:11px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;margin:0;color:var(--ink-2)}
+.check-group-head span{font-family:var(--mono);font-size:9.5px;color:var(--ink-3)}
+.check{border-top:1px solid var(--border)}
+.check summary{list-style:none;display:grid;grid-template-columns:24px minmax(0,1fr) 64px 16px;gap:8px;align-items:center;padding:9px 4px;cursor:pointer}
+.check summary::-webkit-details-marker{display:none}
+.check:hover{background:rgba(16,32,31,.03)}
+.check-icon{width:17px;height:17px;border-radius:50%;display:grid;place-items:center;font-size:9px}
+.check-icon.pass{background:rgba(47,122,85,.10);color:var(--up)}
+.check-icon.fail{background:rgba(181,58,50,.10);color:var(--down)}
+.check-icon svg{width:11px;height:11px}
+.check-name{font-size:12px;color:var(--ink-2)}
+.check-ms{font-family:var(--mono);font-size:9px;color:var(--ink-3);text-align:right}
+.check-caret{color:var(--ink-3);display:grid;place-items:center}
+.check-caret svg{width:12px;height:12px}
+.check[open] .check-caret{transform:rotate(90deg)}
+.check-body{padding:2px 4px 13px 32px}
+.check-body p{margin:0 0 8px;font-size:11px;color:var(--ink-2);line-height:1.55}
+.json-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.json-block{border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);min-width:0}
+.json-block .json-label{display:flex;justify-content:space-between;padding:4px 8px;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:8.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.json-block pre{margin:0;padding:8px;font-family:var(--mono);font-size:9.5px;line-height:1.55;color:var(--ink-2);overflow:auto;max-height:240px;white-space:pre-wrap;word-break:break-word}
+.paste{margin-top:34px;border-top:1px solid var(--border-strong);padding-top:16px}
+.paste h2{font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;margin:0;color:var(--ink-2)}
+.paste p{font-size:11px;color:var(--ink-3);margin:5px 0 10px;max-width:80ch}
+.paste textarea{width:100%;min-height:150px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);padding:11px 12px;font-family:var(--mono);font-size:10.5px;line-height:1.6;resize:vertical;outline:0}
+.paste textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.paste-actions{display:flex;gap:8px;align-items:center;margin-top:8px}
+.findings{margin-top:12px;border-top:1px solid var(--border)}
+.finding{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:8px;padding:7px 2px;border-bottom:1px solid var(--border);font-size:11px}
+.finding .ok{color:var(--up)}
+.finding .bad{color:var(--down)}
+.finding .f-detail{font-family:var(--mono);font-size:9.5px;color:var(--ink-3);text-align:right}
+.drill{margin-top:34px;border-top:1px solid var(--border-strong);padding-top:16px}
+.drill h2{font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;margin:0;color:var(--ink-2)}
+.drill p{font-size:11px;color:var(--ink-3);margin:5px 0 10px}
+.drill-btns{display:flex;flex-wrap:wrap;gap:5px}
+.drill-btn{border:1px solid var(--border);background:var(--bg);border-radius:999px;padding:3px 9px;font-family:var(--mono);font-size:9.5px;color:var(--ink-2)}
+.drill-btn:hover{border-color:var(--accent);color:var(--accent)}
+.drill-btn.active{background:var(--accent-soft);border-color:transparent;color:var(--accent)}
+.drill-preview{margin-top:12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);padding:14px}
+/* status */
+.status{display:inline-flex;align-items:center;gap:5px;font-size:10px;padding:2px 7px;border-radius:999px;background:rgba(16,32,31,.05);color:var(--ink-2);white-space:nowrap}
+.status i{width:4px;height:4px;border-radius:50%;background:currentColor}
+.status.ok{background:rgba(47,122,85,.09);color:var(--up)}
+.status.warn{background:rgba(169,118,24,.10);color:var(--warn)}
+.status.bad{background:rgba(181,58,50,.09);color:var(--down)}
+.status.info{background:rgba(47,93,138,.09);color:var(--info)}
+.status.neutral{background:rgba(16,32,31,.05);color:var(--neutral)}
+/* drawer */
+.scrim{position:fixed;inset:0;background:rgba(9,18,18,.30);opacity:0;pointer-events:none;transition:opacity .16s ease;z-index:40}
+.drawer{position:fixed;top:0;right:0;width:min(460px,92vw);height:100vh;background:var(--bg);border-left:1px solid var(--border-strong);z-index:41;transform:translateX(100%);transition:transform .2s ease;display:flex;flex-direction:column}
+.drawer.open{transform:none}
+.scrim.open{opacity:1;pointer-events:auto}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;padding:15px 18px;border-bottom:1px solid var(--border);flex:none}
+.drawer-head b{font-size:13px}
+.drawer-head .micro{display:block;margin-top:3px}
+.drawer-body{overflow-y:auto;padding:6px 18px 30px;min-height:0}
+.log-row{border-bottom:1px solid var(--border);padding:10px 0}
+.log-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.log-top .time{font-family:var(--mono);font-size:9px;color:var(--ink-3)}
+.log-args{font-family:var(--mono);font-size:10px;color:var(--ink-2);margin-top:5px;word-break:break-all}
+.log-json{margin-top:7px}
+.log-json pre{margin:0;padding:8px;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);font-family:var(--mono);font-size:9.5px;line-height:1.55;overflow:auto;max-height:340px;white-space:pre-wrap;word-break:break-word}
+.toast{position:fixed;left:50%;bottom:44px;transform:translate(-50%,12px);background:var(--ink-1);color:#f6f8f7;padding:9px 14px;border-radius:999px;font-size:11.5px;opacity:0;pointer-events:none;transition:opacity .16s ease,transform .16s ease;z-index:50;max-width:80vw}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.bad{background:var(--down)}
+.progress{position:fixed;top:0;left:0;height:2px;background:var(--accent);z-index:60;width:0;transition:width .2s ease}
+.progress.on{width:70%}
+.progress.done{width:100%;opacity:0;transition:width .2s ease,opacity .3s ease .2s}
+.mono{font-family:var(--mono)}
+.hidden{display:none}
+@media (max-width:1180px){
+  .app{grid-template-columns:208px minmax(0,1fr)}
+  .content{padding:26px 24px 44px}
+  .hero{grid-template-columns:minmax(0,1.15fr) minmax(280px,.85fr);gap:24px}
+  .overview-grid{grid-template-columns:minmax(0,1.3fr) minmax(260px,.7fr);gap:20px}
+  .repo-head,.repo-row{grid-template-columns:32px minmax(130px,.85fr) minmax(190px,1.2fr) 106px 78px 96px}
+  .two-col{gap:20px}
+}
+@media (max-width:920px){
+  .app{display:block;height:auto;min-height:100vh;overflow:visible}
+  .rail{position:sticky;top:0;z-index:10;flex-direction:row;align-items:center;border-right:0;border-bottom:1px solid var(--border);min-height:56px;padding-right:10px}
+  .brand{padding:12px 14px;align-items:center}
+  .brand-sub,.rail-label,.rail-sep,.rail-foot{display:none}
+  .nav{flex-direction:row;overflow-x:auto;gap:2px;padding:0 6px 0 0}
+  .nav-item{grid-template-columns:18px auto;height:32px;padding:0 9px;gap:5px}
+  .nav-count{display:none}
+  .main{grid-template-rows:48px minmax(0,1fr) 28px;min-height:calc(100vh - 56px)}
+  .content{padding:22px 18px 40px}
+  .hero{display:block;padding-bottom:18px}
+  .hero-aside{margin-top:22px}
+  .metrics{grid-template-columns:1fr 1fr}
+  .metric:nth-child(2){border-right:0}
+  .metric{border-bottom:1px solid var(--border)}
+  .overview-grid{display:block}
+  .two-col{display:block}
+  .panel-box + .panel-box{margin-top:18px}
+  .page-head{display:block}
+  .page-actions{margin-top:14px}
+  .repo-head{display:none}
+  .repo-row{grid-template-columns:28px minmax(0,1fr) auto;row-gap:5px;padding:12px 2px}
+  .repo-row .row-idx{grid-column:1;grid-row:1}
+  .repo-row .repo-name{grid-column:2;grid-row:1}
+  .repo-row .repo-path{grid-column:2/-1;grid-row:2}
+  .repo-row .branch-cell{grid-column:2;grid-row:3;display:flex;align-items:baseline;gap:7px;min-width:0}
+  .repo-row .branch-cell span{display:inline;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .repo-row .date-cell{display:none}
+  .repo-row .row-action{grid-column:3;grid-row:3;align-self:center;justify-self:end}
+  .branch-head{display:none}
+  .branch-row{grid-template-columns:minmax(0,1fr) auto auto;gap:9px}
+  .branch-src{display:none}
+  .hit{grid-template-columns:minmax(0,1fr)}
+  .hit-side{justify-content:flex-start}
+  .summary{grid-template-columns:auto minmax(0,1fr)}
+  .summary-meta{grid-column:2;text-align:left}
+  .e2e-hero{display:block}
+  .e2e-side{text-align:left;margin-top:16px;white-space:normal}
+  .e2e-note{grid-template-columns:1fr;gap:5px}
+  .e2e-call summary{grid-template-columns:22px 86px minmax(0,1fr) 16px;grid-template-rows:auto auto;row-gap:5px;gap:8px}
+  .e2e-num,.e2e-tool,.e2e-args,.e2e-call .check-caret{grid-row:1}
+  .e2e-preview{display:block;grid-column:2/4;grid-row:2;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .e2e-body{padding-left:4px}
+  .e2e-body .json-grid{grid-template-columns:1fr}
+  .json-grid{grid-template-columns:1fr}
+  .open-meta .commit-full{display:none}
+  .open-meta .commit-short{display:inline}
+  .open-meta .meta-spring{display:none}
+  .open-meta > span:first-child{flex:1 0 100%}
+  .open-meta .budget{margin-left:auto}
+  .page-title{font-size:28px}
+  .e2e-hero h2{font-size:24px}
+  .hero h1{font-size:34px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 17 17 7"/><circle cx="17" cy="17" r="1.6"/></svg>
+      </div>
+      <div>
+        <div class="brand-name">dsh<i>·</i>code</div>
+        <div class="brand-sub">search console</div>
+      </div>
+    </div>
+    <div class="rail-sep"></div>
+    <div class="rail-label">工作台</div>
+    <nav class="nav" id="nav" aria-label="工作台导航"></nav>
+    <div class="rail-foot">
+      <div class="node-chip">
+        <i class="pulse" id="railPulse"></i>
+        <div class="node-chip-text"><b id="railNodeName">演示节点</b><span id="railNodeUrl">demo://fixtures</span></div>
+      </div>
+      <div class="rail-meta"><span id="railVersion">v0.7.20</span><span>host-only</span></div>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="crumbs"><span id="crumbSection">概览</span><span class="sep">/</span><span class="crumb-target" id="crumbTarget">未定目标</span></div>
+      <div class="top-actions">
+        <span class="node-state"><i class="pulse" id="topPulse"></i><span id="topNode">演示节点</span></span>
+        <button class="btn btn-quiet" type="button" data-act="go" data-view="tools">节点与别名</button>
+        <button class="btn" type="button" data-act="open-logs">回包日志 <span class="count" id="logCount">0</span></button>
+      </div>
+    </header>
+    <main class="content" id="content"></main>
+    <footer class="statusbar">
+      <span class="last" id="lastCall">就绪 · 还没有调用</span>
+      <span class="spring"></span>
+      <span class="keys">/ 聚焦检索 · Esc 关闭面板</span>
+    </footer>
+  </div>
+</div>
+<div class="progress" id="progress"></div>
+<div class="scrim" id="scrim" data-act="close-logs"></div>
+<aside class="drawer" id="drawer" aria-label="回包日志">
+  <div class="drawer-head">
+    <div><b>回包日志</b><span class="micro">本页操作 · 原始 JSON</span></div>
+    <button class="icon-btn" type="button" data-act="close-logs" aria-label="关闭"><svg viewBox="0 0 256 256" fill="currentColor"><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"/></svg></button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+<div class="toast" id="toast" role="status"></div>
+<script>
+const ICONS = {
+  overview:'<svg viewBox="0 0 256 256" fill="currentColor"><path d="M104,40H56A16,16,0,0,0,40,56v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,104,40Zm0,64H56V56h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,64H152V56h48v48Zm-96,32H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm0,64H56V152h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Zm0,64H152V152h48v48Z"/></svg>',
+  repo:'<svg viewBox="0 0 256 256" fill="currentColor"><path d="M216,72H131.31L104,44.69A15.86,15.86,0,0,0,92.69,40H40A16,16,0,0,0,24,56V200.62A15.4,15.4,0,0,0,39.38,216H216.89A15.13,15.13,0,0,0,232,200.89V88A16,16,0,0,0,216,72ZM40,56H92.69l16,16H40ZM216,200H40V88H216Z"/></svg>',
+  branch:'<svg viewBox="0 0 256 256" fill="currentColor"><path d="M232,64a32,32,0,1,0-40,31v17a8,8,0,0,1-8,8H96a23.84,23.84,0,0,0-8,1.38V95a32,32,0,1,0-16,0v66a32,32,0,1,0,16,0V144a8,8,0,0,1,8-8h88a24,24,0,0,0,24-24V95A32.06,32.06,0,0,0,232,64ZM64,64A16,16,0,1,1,80,80,16,16,0,0,1-16-16ZM96,192a16,16,0,1,1-16-16A16,16,0,0,1,96,192ZM200,80a16,16,0,1,1,16-16A16,16,0,0,1,200,80Z"/></svg>',
+  search:'<svg viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></svg>',
+  file:'<svg viewBox="0 0 256 256" fill="currentColor"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Z"/></svg>',
+  tools:'<svg viewBox="0 0 256 256" fill="currentColor"><path d="M226.76,69a8,8,0,0,0-12.84-2.88l-40.3,37.19-17.23-3.7-3.7-17.23,37.19-40.3A8,8,0,0,0,187,29.24,72,72,0,0,0-99,66.76,72.34,72.34,0,0,0,6,28.94L33.79,177c-.15.12-.29.26-.43.39a32,32,0,0,0,45.26,45.26c.13-.13.27-.28.39-.42L131.06,162A72,72,0,0,0,232,96,71.56,71.56,0,0,0-5.24-27ZM160,152a56.14,56.14,0,0,1-27.07-7,8,8,0,0,0-9.92,1.77L67.11,211.51a16,16,0,0,1-22.62-22.62L109.18,133a8,8,0,0,0,1.77-9.93,56,56,0,0,1,58.36-82.31l-31.2,33.81a8,8,0,0,0-1.94,7.1L141.83,108a8,8,0,0,0,6.14,6.14l26.35,5.66a8,8,0,0,0,7.1-1.94l33.81-31.2A56.06,56.06,0,0,1,160,152Z"/></svg>',
+  check:'<svg viewBox="0 0 256 256" fill="currentColor"><path d="M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,104,104Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z"/></svg>',
+  terminal:'<svg viewBox="0 0 256 256" fill="currentColor"><path d="M117.31,134l-72,64a8,8,0,1,1-10.63-12L100,128,34.69,70A8,8,0,1,1,45.32,58l72,64a8,8,0,0,1,0,12ZM216,184H120a8,8,0,0,0,0,16h96a8,8,0,0,0,0-16Z"/></svg>',
+  copy:'<svg viewBox="0 0 256 256" fill="currentColor"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z"/></svg>',
+  refresh:'<svg viewBox="0 0 256 256" fill="currentColor"><path d="M224,48V96a8,8,0,0,1-8,8H168a8,8,0,0,1,0-16h28.69L182.06,73.37a79.56,79.56,0,0,0-56.13-23.43h-.45A79.52,79.52,0,0,0-56.89,23.77,8,8,0,0,1-11.18-11.44,96,96,0,0,1,135,.79L208,76.69V48a8,8,0,0,1,16,0ZM186.41,183.29a80,80,0,0,1-112.47-.66L59.31,168H88a8,8,0,0,0,0-16H40a8,8,0,0,0-8,8v48a8,8,0,0,0,16,0V179.31l14.63,14.63A95.43,95.43,0,0,0,130,22.06h.53a95.36,95.36,0,0,0,67.07-27.33,8,8,0,0,0-11.18-11.44Z"/></svg>',
+  right:'<svg viewBox="0 0 256 256" fill="currentColor"><path d="M221.66,133.66l-72,72a8,8,0,0,1-11.32-11.32L196.69,136H40a8,8,0,0,1,0-16H196.69L138.34,61.66a8,8,0,0,1,11.32-11.32l72,72A8,8,0,0,1,221.66,133.66Z"/></svg>',
+  caret:'<svg viewBox="0 0 256 256" fill="currentColor"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></svg>',
+  warning:'<svg viewBox="0 0 256 256" fill="currentColor"><path d="M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM222.93,203.8a8.5,8.5,0,0,1-7.48,4.2H40.55a8.5,8.5,0,0,1-7.48-4.2,7.59,7.59,0,0,1,0-7.72L120.52,44.21a8.75,8.75,0,0,1,15,0l87.45,151.87A7.59,7.59,0,0,1,222.93,203.8ZM120,144V104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,180Z"/></svg>',
+  info:'<svg viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0-104-104Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm16-40a8,8,0,0,1-8,8,16,16,0,0,1-16-16V128a8,8,0,0,1,0-16,16,16,0,0,1,16,16v40A8,8,0,0,1,144,176ZM112,84a12,12,0,1,1,12,12A12,12,0,0,1,112,84Z"/></svg>',
+  plus:'<svg viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z"/></svg>',
+  x:'<svg viewBox="0 0 256 256" fill="currentColor"><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"/></svg>',
+  left:'<svg viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a8,8,0,0,1-8,8H59.31l58.35,58.34a8,8,0,0,1-11.32,11.32l-72-72a8,8,0,0,1,0-11.32l72-72a8,8,0,0,1,11.32,11.32L59.31,120H216A8,8,0,0,1,224,128Z"/></svg>'
+}
+const STATUS = {
+  ready:{label:'就绪',tone:'ok'},
+  ok:{label:'已打开文件',tone:'ok'},
+  indexing:{label:'索引构建中',tone:'warn'},
+  need_repo:{label:'需要选择仓库',tone:'info'},
+  need_branch:{label:'需要选择分支',tone:'info'},
+  unknown:{label:'未匹配到结果',tone:'neutral'},
+  invalid:{label:'参数无效',tone:'bad'},
+  expired:{label:'引用已过期',tone:'warn'},
+  not_found:{label:'节点无仓库',tone:'neutral'},
+  denied:{label:'未获批准',tone:'bad'},
+  unavailable:{label:'节点不可用',tone:'bad'},
+  error:{label:'失败',tone:'bad'},
+  aborted:{label:'已取消',tone:'neutral'},
+}
+const STATUS_ORDER = Object.keys(STATUS)
+const TONE_COLOR = {ok:'var(--up)',warn:'var(--warn)',bad:'var(--down)',info:'var(--info)',neutral:'var(--neutral)'}
+const NAV = [
+  {view:'overview',label:'概览',icon:'overview'},
+  {view:'repos',label:'仓库',icon:'repo',count:'repoTotal'},
+  {view:'branches',label:'分支',icon:'branch',count:'branchTotal'},
+  {view:'search',label:'检索',icon:'search'},
+  {view:'open',label:'文件',icon:'file'},
+  {view:'tools',label:'工具',icon:'tools'},
+  {view:'dsh',label:'DSH 联调',icon:'terminal'},
+  {view:'contract',label:'自检',icon:'check'},
+]
+const state = {
+  view:'overview',
+  node:null,
+  repos:[],
+  repoTotal:0,
+  branchTotal:0,
+  repoFilter:'',
+  repoPage:1,
+  reposLoading:false,
+  reposError:null,
+  selectedRepo:null,
+  branches:null,
+  branchFilter:'',
+  branchPage:1,
+  branchPageSize:10,
+  branchLoading:false,
+  branchError:null,
+  branchCard:null,
+  repoCard:null,
+  target:null,
+  taskId:'',
+  query:'',
+  search:null,
+  searchLoading:false,
+  searchError:null,
+  open:null,
+  openLoading:false,
+  openError:null,
+  batch:null,
+  batchLoading:false,
+  batchDraft:'',
+  aliases:[],
+  aliasLoaded:false,
+  aliasSkipped:0,
+  aliasHome:'',
+  aliasPending:null,
+  aliasFeedback:'',
+  aliasNameDraft:'',
+  aliasBranchDraft:'',
+  nodeDraft:'',
+  tlsDraft:false,
+  selfcheck:null,
+  selfcheckLoading:false,
+  selfcheckError:null,
+  dsh:null,
+  dshLoading:false,
+  dshLoaded:false,
+  dshError:null,
+  findings:null,
+  payloadDraft:'',
+  drill:'',
+  logs:[],
+  logsOpen:false,
+  busy:false,
+  toastTimer:null,
+}
+function $(sel, root=document){return root.querySelector(sel)}
+function $all(sel, root=document){return Array.from(root.querySelectorAll(sel))}
+function esc(value){return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
+function statusOf(key){return STATUS[key] ?? {label:String(key ?? 'unknown'),tone:'neutral'}}
+function statusPill(key){const s=statusOf(key);return `<span class="status ${s.tone}"><i></i>${esc(s.label)}</span>`}
+function shortBranch(name){return String(name ?? '').replace(/^refs\/heads\//,'')}
+function shortCommit(commit){return String(commit ?? '').slice(0,8)}
+function fmtDate(raw){
+  const value=String(raw ?? '')
+  if(!value) return '—'
+  const t=Date.parse(value)
+  if(Number.isNaN(t)) return value
+  const d=new Date(t)
+  return `${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
+}
+function fmtTime(ts){const d=new Date(ts);return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')}`}
+function num(value){return Number(value || 0).toLocaleString('zh-CN')}
+function jsonText(value){try{return JSON.stringify(value,null,2)}catch{return String(value)}}
+function argsSummary(args){
+  const keys=Object.keys(args || {})
+  if(!keys.length) return 'code()'
+  return 'code(' + keys.slice(0,3).map(key=>`${key}: ${String(args[key]).length>34?String(args[key]).slice(0,34)+'…':JSON.stringify(args[key])}`).join(', ') + (keys.length>3?', …':'') + ')'
+}
+function toast(message,bad=false){
+  const node=$('#toast')
+  node.textContent=message
+  node.className='toast show'+(bad?' bad':'')
+  if(state.toastTimer) clearTimeout(state.toastTimer)
+  state.toastTimer=setTimeout(()=>{node.className='toast'},2600)
+}
+function setBusy(value){
+  state.busy=value
+  const bar=$('#progress')
+  if(value){bar.className='progress on';bar.style.width='55%'}
+  else{bar.className='progress done';setTimeout(()=>{bar.className='progress';bar.style.width='0'},420)}
+}
+async function api(path, options={}){
+  const response=await fetch(path,{cache:'no-store',...options})
+  let data
+  try{data=await response.json()}catch{throw new Error(`接口返回不是 JSON（HTTP ${response.status}）`)}
+  if(!data || data.ok===false){
+    const error=data?.error || {}
+    const message=error.message || `请求失败（HTTP ${response.status}）`
+    throw Object.assign(new Error(message),{detail:error})
+  }
+  return data
+}
+async function callCode(args){
+  setBusy(true)
+  try{
+    const data=await api('/api/code',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({args})})
+    state.logs.unshift({id:Math.random().toString(36).slice(2,9),at:Date.now(),args,json:data.json,ms:data.ms})
+    if(state.logs.length>80) state.logs.length=80
+    if(data.state) state.node=data.state
+    updateShell()
+    $all('[data-act="open-logs"]').forEach(btn=>{})
+    return data
+  }finally{
+    setBusy(false)
+  }
+}
+function saveSession(){
+  try{sessionStorage.setItem('dsh-code-search-console',JSON.stringify({target:state.target,taskId:state.taskId,selectedRepo:state.selectedRepo,query:state.query}))}catch{}
+}
+function loadSession(){
+  try{
+    const value=JSON.parse(sessionStorage.getItem('dsh-code-search-console')||'null')
+    if(value && typeof value==='object'){
+      if(value.target && typeof value.target==='object') state.target=value.target
+      if(typeof value.taskId==='string') state.taskId=value.taskId
+      if(value.selectedRepo && typeof value.selectedRepo==='object') state.selectedRepo=value.selectedRepo
+      if(typeof value.query==='string') state.query=value.query
+    }
+  }catch{}
+}
+async function refreshState(){
+  const data=await api('/api/state')
+  state.node=data.state
+  state.tlsDraft=data.state.tlsVerify==='verify'
+  if(!state.nodeDraft) state.nodeDraft=data.state.nodeUrl.startsWith('demo:')?'':data.state.nodeUrl
+  updateShell()
+}
+async function loadRepos(refresh=false){
+  state.reposLoading=true; state.reposError=null; renderCurrent()
+  try{
+    const data=await api('/api/repos'+(refresh?'?refresh=1':''))
+    state.repos=data.repos || []
+    state.repoTotal=data.total || 0
+    state.branchTotal=data.branchCount || 0
+    updateShell()
+  }catch(error){state.reposError=error}
+  finally{state.reposLoading=false;renderCurrent()}
+}
+async function loadBranches(repo,page=1,pageSize=state.branchPageSize){
+  if(!repo) return
+  state.branchLoading=true; state.branchError=null; renderCurrent()
+  try{
+    const qs=new URLSearchParams({repoId:repo.repoId,gitUrl:repo.gitUrl,keyword:state.branchFilter,page:String(page),pageSize:String(pageSize)})
+    state.branches=await api('/api/branches?'+qs.toString())
+  }catch(error){state.branchError=error}
+  finally{state.branchLoading=false;renderCurrent()}
+}
+async function loadAliases(){
+  try{
+    const data=await api('/api/aliases')
+    state.aliases=data.aliases || []
+    state.aliasSkipped=data.skipped || 0
+    state.aliasHome=data.home || ''
+  }catch(error){state.aliasFeedback=error.message}
+}
+function updateShell(){
+  const node=state.node
+  const demo=!node || node.mode==='demo'
+  const label=demo?'演示节点':'实时节点'
+  const url=node?.nodeUrl || 'demo://fixtures'
+  const pulseClass=demo?'pulse':'pulse'
+  $('#railNodeName').textContent=label
+  $('#railNodeUrl').textContent=url
+  $('#topNode').textContent=label
+  $('#railPulse').className=pulseClass
+  $('#topPulse').className=pulseClass
+  $('#railVersion').textContent='v'+(node?.pluginVersion || '0.7.20')
+  $('#crumbSection').textContent=({overview:'概览',repos:'仓库',branches:'分支',search:'检索',open:'文件',tools:'工具',dsh:'DSH 联调',contract:'自检'})[state.view] || '工作台'
+  $('#crumbTarget').innerHTML=state.target ? `<em>${esc(state.target.repo)}</em> / ${esc(state.target.branch)}` : '未定目标'
+  $('#logCount').textContent=String(state.logs.length)
+  const navCounts={repoTotal:state.repoTotal,branchTotal:state.branchTotal}
+  $('#nav').innerHTML=NAV.map(item=>{
+    const count=item.count?navCounts[item.count]:null
+    return `<button type="button" class="nav-item${state.view===item.view?' active':''}" data-act="go" data-view="${item.view}"${state.view===item.view?' aria-current="page"':''}>
+      <span class="nav-ico">${ICONS[item.icon]}</span><span class="nav-label">${item.label}</span>${count!==null?`<span class="nav-count">${num(count)}</span>`:''}
+    </button>`
+  }).join('')
+  const last=state.logs[0]
+  $('#lastCall').textContent=last ? `${fmtTime(last.at)} · ${argsSummary(last.args)} → ${statusOf(last.json?.status).label} · ${last.ms}ms` : '就绪 · 还没有调用'
+  if(state.logsOpen) renderDrawer()
+}
+function renderCurrent(){
+  const views={overview:renderOverview,repos:renderRepos,branches:renderBranches,search:renderSearch,open:renderOpen,tools:renderTools,dsh:renderDsh,contract:renderContract}
+  $('#content').innerHTML=(views[state.view]||renderOverview)()
+  updateShell()
+}
+function go(view){
+  state.view=view
+  if(view==='branches' && state.selectedRepo && !state.branches && !state.branchLoading) loadBranches(state.selectedRepo)
+  if(view==='tools' && !state.aliasLoaded) loadAliases().then(()=>{state.aliasLoaded=true;renderCurrent()})
+  if(view==='dsh' && !state.dshLoaded && !state.dshLoading) loadDsh()
+  renderCurrent()
+  $('#content').scrollTop=0
+}
+function head(kicker,title,lede,actions=''){
+  return `<div class="page-head"><div class="head-copy">${kicker?`<p class="kicker">${esc(kicker)}</p>`:''}<h1 class="page-title">${esc(title)}</h1><p class="page-lede">${lede}</p></div>${actions?`<div class="page-actions">${actions}</div>`:''}</div>`
+}
+function renderOverview(){
+  const node=state.node
+  const metrics=node?.metrics || {calls:0,status:{},reasons:{},catalog:{hit:0,miss:0,size:0}}
+  const statuses=metrics.status || {}
+  const totalCalls=Number(metrics.calls||0)
+  const lastStatus=state.logs[0]?.json?.status
+  const checks=state.selfcheck
+  const pass=checks?checks.passed:0
+  const total=checks?checks.total:0
+  const pct=total?Math.round(pass/total*100):0
+  const recent=state.logs.slice(0,5)
+  return `<div class="wrap">
+    <div class="hero">
+      <div class="hero-copy">
+        <p class="kicker">LOCAL WORKBENCH</p>
+        <h1>代码搜索工作台</h1>
+        <p class="lede">仓库、分支、命中与打开都在这一页走完。每次点击都会落到插件的真实回包，页面不替它编结果。演示数据是虚构的，接口形状是真的。</p>
+        <div class="hero-actions">
+          <button class="btn btn-primary" type="button" data-act="go" data-view="repos">${ICONS.repo} 浏览仓库</button>
+          <button class="btn" type="button" data-act="go" data-view="search">${ICONS.search} 直接检索</button>
+          <button class="btn btn-quiet" type="button" data-act="go" data-view="contract">${ICONS.check} 跑接口自检</button>
+        </div>
+      </div>
+      <div class="hero-aside">
+        <div class="target-block">
+          <div class="micro">current target</div>
+          ${state.target?`<div class="target-name"><b>${esc(state.target.repo)}</b><span class="branch-pill">${esc(state.target.branch)}</span></div>
+          <div class="target-meta"><span class="task-pill">${esc(state.target.taskId || state.taskId)}</span><button class="link" type="button" data-act="go" data-view="branches">换目标</button></div>`
+          :`<div class="target-empty">还没有确认仓库。去仓库页点一个仓库，插件会给出分支卡片，确认后才算定下目标。</div>
+          <div class="hero-actions"><button class="btn" type="button" data-act="go" data-view="repos">选一个仓库</button></div>`}
+        </div>
+        <div class="node-block">
+          <div class="micro">node</div>
+          <div class="node-line"><i class="pulse"></i><span class="node-url">${esc(node?.nodeUrl || 'demo://fixtures')}</span></div>
+          <div class="node-sub"><span>${node?.mode==='live'?'实时':'演示'} · TLS ${node?.tlsVerify==='verify'?'校验':'不校验'}</span><span>v${esc(node?.pluginVersion || '0.7.20')}</span></div>
+          ${sparkline()}
+        </div>
+      </div>
+    </div>
+    <div class="metrics">
+      <div class="metric"><div class="metric-label">仓库</div><div class="metric-num">${num(state.repoTotal)}</div><div class="metric-note">节点 /repos 返回</div></div>
+      <div class="metric"><div class="metric-label">分支</div><div class="metric-num">${num(state.branchTotal)}</div><div class="metric-note">随仓库一起读取</div></div>
+      <div class="metric"><div class="metric-label">本进程调用</div><div class="metric-num">${num(totalCalls)}</div><div class="metric-note">成功与失败都在计数</div></div>
+      <div class="metric"><div class="metric-label">本页最近回包</div><div class="metric-num small">${lastStatus?esc(statusOf(lastStatus).label):'还没有调用'}</div><div class="metric-note">${state.logs[0]?`${state.logs[0].ms}ms · ${fmtTime(state.logs[0].at)}`:'跑一次检索后出现'}</div></div>
+    </div>
+    ${state.dsh?.calls?.length?`<div class="e2e-strip"><span><i></i>DSH 宿主已跑通 <b>${state.dsh.calls.length} 次</b>真实 AI 工具调用，模型、宿主、回包都在链路里</span><button class="link" type="button" data-act="go" data-view="dsh">查看证据</button></div>`:''}
+    <div class="overview-grid">
+      <section class="panel">
+        <div class="panel-head"><h2>最近调用</h2><button class="link" type="button" data-act="open-logs">全部回包</button></div>
+        <div class="call-list">${recent.length?recent.map(item=>`<button class="call-row" type="button" data-act="open-log" data-log="${item.id}">
+          <span class="call-time">${fmtTime(item.at)}</span><span class="call-args">${esc(argsSummary(item.args))}</span><span>${statusPill(item.json?.status)}</span><span class="call-ms">${item.ms}ms</span>
+        </button>`).join(''):`<div class="empty-line">还没有调用。点「浏览仓库」或「直接检索」开始。</div>`}</div>
+      </section>
+      <section class="panel contract-mini">
+        <div class="panel-head"><h2>契约自检</h2><button class="link" type="button" data-act="go" data-view="contract">打开清单</button></div>
+        <div class="ring-row"><div class="ring" style="--pct:${pct}%"><div class="ring-inner">${checks?`${pass}/${total}`:'—'}</div></div><div class="ring-copy"><b>${checks?(checks.ok?'全部通过':'有检查失败'):'还没有跑过'}</b><span>${checks?`${checks.durationMs}ms · v${esc(checks.pluginVersion||'')}`:'跑真实 CodeTool，覆盖 13 个状态边界'}</span></div></div>
+        <button class="btn" type="button" data-act="run-check">${state.selfcheckLoading?'运行中…':'运行自检'}</button>
+      </section>
+    </div>
+    ${statusDistribution(metrics.status||{}, totalCalls)}
+  </div>`
+}
+function sparkline(){
+  const logs=state.logs.slice(0,20).reverse()
+  if(!logs.length) return `<div class="spark-empty">调用后这里显示最近 20 次耗时</div>`
+  const width=260,height=32,pad=3
+  const values=logs.map(item=>item.ms)
+  const max=Math.max(1,...values)
+  const points=values.map((value,index)=>{
+    const x=pad+(values.length===1?0:(width-pad*2)*index/(values.length-1))
+    const y=height-pad-(height-pad*2)*(value/max)
+    return [x,y]
+  })
+  const line=points.map(([x,y],index)=>`${index?'L':'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ')
+  return `<svg class="spark" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-label="最近调用耗时"><path d="${line}" fill="none" stroke="var(--accent)" stroke-width="1.2" opacity=".9"/><path d="${line}" fill="none" stroke="var(--accent)" stroke-width="3" opacity=".12"/></svg>`
+}
+function statusDistribution(statuses,totalCalls){
+  const entries=STATUS_ORDER.filter(key=>Number(statuses[key])>0).map(key=>({key,count:Number(statuses[key]),tone:STATUS[key].tone}))
+  const total=entries.reduce((sum,item)=>sum+item.count,0)
+  return `<section class="dist"><div class="dist-head"><h2>本进程状态分布</h2><span>${total?`${num(total)} 次回包 · ${entries.length} 个状态`:'还没有可统计的回包'}</span></div>
+    <div class="dist-bar">${total?entries.map(item=>`<span class="dist-seg" style="width:${(item.count/total*100).toFixed(2)}%;background:${TONE_COLOR[item.tone]}"></span>`).join(''):''}</div>
+    <div class="dist-legend">${total?entries.map(item=>`<span><i style="background:${TONE_COLOR[item.tone]}"></i>${esc(STATUS[item.key].label)} ${num(item.count)}</span>`).join(''):'<span>调用后会按 13 个状态词统计</span>'}</div>
+  </section>`
+}
+function renderRepos(){
+  if(state.reposLoading && !state.repos.length) return `<div class="wrap">${head('','仓库','正在读节点的 /repos。','')}<div class="loading">读取仓库目录</div></div>`
+  if(state.reposError) return `<div class="wrap">${head('','仓库','仓库目录没有读出来。','')}<div class="empty"><div class="empty-ico">${ICONS.warning}</div><b>节点没有返回可读的仓库列表</b><p>${esc(state.reposError.message)}</p><button class="btn" type="button" data-act="refresh-repos">重试</button></div></div>`
+  const filtered=state.repos.filter(repo=>!state.repoFilter || `${repo.name} ${repo.hostPath}`.toLowerCase().includes(state.repoFilter.toLowerCase()))
+  const size=10
+  const pages=Math.max(1,Math.ceil(filtered.length/size))
+  const page=Math.min(state.repoPage,pages)
+  const shown=filtered.slice((page-1)*size,page*size)
+  return `<div class="wrap">
+    ${head('','仓库',`节点当前配置了 ${num(state.repoTotal)} 个仓库、${num(state.branchTotal)} 个分支。点一行就能把仓库交给插件的仓库卡片。`,`<button class="btn" type="button" data-act="refresh-repos">${ICONS.refresh} 重新读取</button>`)}
+    <div class="toolbar">
+      <label class="field">${ICONS.search}<input id="repoFilter" value="${esc(state.repoFilter)}" placeholder="按仓库名或地址过滤" aria-label="过滤仓库"></label>
+      <div class="toolbar-right"><span class="toolbar-note">${filtered.length===state.repos.length?`${num(state.repos.length)} 个`:`${num(filtered.length)} / ${num(state.repos.length)} 个`}</span><span class="toolbar-note">每页 10</span></div>
+    </div>
+    <div class="table">
+      <div class="table-head repo-head"><span>#</span><span>仓库</span><span>地址</span><span>分支</span><span>更新</span><span></span></div>
+      ${shown.length?shown.map((repo,index)=>repoRow(repo,(page-1)*size+index+1)).join(''):`<div class="empty-line">没有匹配「${esc(state.repoFilter)}」的仓库。</div>`}
+    </div>
+    <div class="pager"><span>${filtered.length?`第 ${(page-1)*size+1}–${Math.min(page*size,filtered.length)} 个 · 共 ${num(filtered.length)} 个`:'空'}</span><div class="btns"><button class="btn" type="button" data-act="repo-page" data-page="${page-1}" ${page<=1?'disabled':''}>${ICONS.left} 上一页</button><button class="btn" type="button" data-act="repo-page" data-page="${page+1}" ${page>=pages?'disabled':''}>下一页 ${ICONS.right}</button></div></div>
+  </div>`
+}
+function repoRow(repo,index){
+  const top=repo.branches.slice(0,2).map(item=>shortBranch(item.name)).join(' · ')
+  return `<button class="repo-row" type="button" data-act="select-repo" data-repo="${esc(repo.repoId)}">
+    <span class="row-idx">${String(index).padStart(2,'0')}</span>
+    <span class="repo-name"><b>${esc(repo.name)}</b>${repo.name===repo.displayName?'':'<span class="badge neutral">display</span>'}</span>
+    <span class="repo-path" title="${esc(repo.hostPath)}">${esc(repo.hostPath)}</span>
+    <span class="branch-cell"><b>${num(repo.branchCount)} 个</b><span>${esc(top || '分支待查询')}</span></span>
+    <span class="date-cell">${fmtDate(repo.updatedAt)}</span>
+    <span class="row-action"><span class="btn">查看分支 ${ICONS.right}</span></span>
+  </button>`
+}
+function renderBranches(){
+  const repo=state.selectedRepo
+  if(!repo){
+    return `<div class="wrap">${head('','分支','先选一个仓库。插件的分支确认从仓库卡片开始，不会凭空给一个分支。','')}
+      <div class="repo-strip">${state.repos.slice(0,18).map(item=>`<button class="btn" type="button" data-act="select-repo" data-repo="${esc(item.repoId)}">${esc(item.name)} <span class="mono">${item.branchCount}</span></button>`).join('')}</div>
+      <div class="empty"><div class="empty-ico">${ICONS.branch}</div><b>还没有选仓库</b><p>从上面点一个仓库，页面会调用 code({text}) 拿到仓库卡片，再自动选中你点的那个仓库。</p></div>
+    </div>`
+  }
+  const card=state.branchCard
+  return `<div class="wrap">
+    ${head('','分支',`${esc(repo.name)} 的分支。插件先给建议窗口，卡片外的分支要再确认一次。`,`<button class="btn" type="button" data-act="select-repo" data-repo="${esc(repo.repoId)}">${ICONS.refresh} 重新确认</button>`)}
+    <div class="repo-strip">${state.repos.slice(0,12).map(item=>`<button class="btn" type="button" data-act="select-repo" data-repo="${esc(item.repoId)}" ${item.repoId===repo.repoId?'style="border-color:var(--accent);color:var(--accent);background:var(--accent-soft)"':''}>${esc(item.name)}</button>`).join('')}</div>
+    ${state.branchError?`<div class="banner bad"><span class="banner-ico">${ICONS.warning}</span><div><div class="banner-title">分支目录没有读出来</div><div class="banner-body">${esc(state.branchError.message)}</div></div></div>`:''}
+    ${state.repoCard?repoCardPanel(state.repoCard):''}
+    ${card?branchCardPanel(card):''}
+    ${state.target?`<div class="banner info"><span class="banner-ico">${ICONS.check}</span><div><div class="banner-title">${esc(state.target.announce || '目标已确认')}</div><div class="banner-body">后续检索会用同一 taskId；换仓库或换分支会重新走确认。</div><div class="banner-next">${esc(state.target.taskId)}</div></div></div>`:''}
+    ${state.branchLoading?`<div class="loading">读取 ${esc(repo.name)} 的分支</div>`:`
+      <div class="toolbar" style="margin-top:18px">
+        <label class="field">${ICONS.search}<input id="branchFilter" value="${esc(state.branchFilter)}" placeholder="过滤分支名，回车提交" aria-label="过滤分支"></label>
+        <div class="toolbar-right"><span class="toolbar-note">${state.branches?`${num(state.branches.total)} 个`:'—'}</span><select id="branchPageSize" class="btn" style="height:29px" aria-label="每页条数"><option value="10" ${state.branchPageSize===10?'selected':''}>每页 10</option><option value="20" ${state.branchPageSize===20?'selected':''}>每页 20</option><option value="50" ${state.branchPageSize===50?'selected':''}>每页 50</option></select></div>
+      </div>
+      ${renderBranchTable()}
+    `}
+  </div>`
+}
+function repoCardPanel(card){
+  return `<div class="resolution">
+    <div class="resolution-head"><span class="micro">插件回包</span>${statusPill(card.status)}<span class="mono" style="font-size:9.5px;color:var(--ink-3)">${esc(card.resolutionId)}</span><span class="micro" style="margin-left:auto">repo card</span></div>
+    <p class="resolution-q">${esc(card.ask?.question || '')}</p>
+    <div class="option-row">${(card.ask?.options||[]).map(option=>`<button class="option" type="button" data-act="pick-repo" data-value="${esc(option.value)}" data-resolution="${esc(card.resolutionId)}"><b>${esc(option.label)}</b><span>${esc(option.reason || '')}</span></button>`).join('')}</div>
+    <details style="margin-top:10px"><summary class="micro" style="cursor:pointer">原始选项</summary><div class="json-block" style="margin-top:7px"><pre>${esc(jsonText(card.ask))}</pre></div></details>
+  </div>`
+}
+function branchCardPanel(card){
+  return `<div class="resolution">
+    <div class="resolution-head"><span class="micro">插件回包</span>${statusPill(card.status)}<span class="mono" style="font-size:9.5px;color:var(--ink-3)">${esc(card.resolutionId)}</span><span class="micro" style="margin-left:auto">${esc(card.repo || '')} · ${card.total!==undefined?`${num(card.total)} 个分支`:''}</span></div>
+    <p class="resolution-q">${esc(card.ask?.question || `请选择仓库 ${card.repo} 的分支，或直接输入分支名：`)}</p>
+    <div class="option-row">${(card.ask?.options||[]).map(option=>`<button class="option" type="button" data-act="pick-branch" data-value="${esc(option.value)}" data-resolution="${esc(card.resolutionId)}"><b>${esc(shortBranch(option.value))}</b><span>${esc(option.description || '')}</span></button>`).join('')}</div>
+    ${card.hasMore?`<div class="warn-note">还有 ${num((card.total||0)-(card.ask?.options||[]).length)} 个分支，到下面的目录里直接选；候选外的分支会再确认一次。</div>`:''}
+  </div>`
+}
+function renderBranchTable(){
+  if(!state.branches) return `<div class="empty-line">还没有读分支。</div>`
+  const items=state.branches.items || []
+  const page=state.branches.page || 1
+  const total=state.branches.total || 0
+  const size=state.branches.pageSize || state.branchPageSize
+  const suggested=new Set((state.branchCard?.ask?.options || []).map(item=>item.value))
+  return `<div class="table">
+    <div class="table-head branch-head"><span>分支</span><span>更新</span><span>来源</span><span></span></div>
+    ${items.length?items.map(item=>`<div class="branch-row">
+      <span class="branch-name" title="${esc(item.name)}"><span class="prefix">refs/heads/</span><b>${esc(shortBranch(item.name))}</b></span>
+      <span class="date-cell">${fmtDate(item.lastUpdated)}</span>
+      <span class="branch-src">${esc(suggested.has(item.name) ? '建议' : (state.branchFilter ? '匹配' : (item.matchedBy || '目录')))}${item.score>=1000?' · 完全匹配':''}</span>
+      <span class="row-action"><button class="btn" type="button" data-act="branch" data-branch="${esc(item.name)}">设为目标</button></span>
+    </div>`).join(''):`<div class="empty-line">没有匹配的分支。</div>`}
+  </div>
+  <div class="pager"><span>第 ${num(page)} 页 · 共 ${num(total)} 个</span><div class="btns">
+    <button class="btn" type="button" data-act="branch-page" data-page="${page-1}" ${page<=1?'disabled':''}>${ICONS.left} 上一页</button>
+    <button class="btn" type="button" data-act="branch-page" data-page="${page+1}" ${state.branches.hasMore?'':'disabled'}>下一页 ${ICONS.right}</button>
+  </div></div>`
+}
+function renderSearch(){
+  const metrics=state.search
+  return `<div class="wrap">
+    ${head('','检索','先定目标，再传 query。插件只回带 commit、行号和 ref 的命中；续页用令牌，不重新打节点。','')}
+    ${state.target?`<div class="target-line"><span class="micro">target</span><b>${esc(state.target.repo)}</b><span class="branch-pill">${esc(state.target.branch)}</span><span class="task-pill">${esc(state.target.taskId || state.taskId)}</span><button class="link" type="button" data-act="go" data-view="branches">换目标</button></div>`
+    :`<div class="empty"><div class="empty-ico">${ICONS.search}</div><b>还没有可检索的目标</b><p>检索要求先确认仓库和分支。去仓库页点一个仓库，或者用 code({repo:'pay-center'}) 重新定位。</p><button class="btn" type="button" data-act="go" data-view="repos">去仓库页</button></div>`}
+    <div class="query-bar">
+      ${ICONS.search}
+      <input id="queryInput" value="${esc(state.query)}" placeholder="OrderService timeout｜sym:OrderService｜file:*.ts｜/timeout.*close/" aria-label="检索式" autocomplete="off" spellcheck="false">
+      <button class="btn btn-primary" type="button" data-act="search" ${!state.target||state.searchLoading?'disabled':''}>${state.searchLoading?'检索中…':'检索'}</button>
+    </div>
+    <div class="query-hints"><span>语法</span><button class="hint-chip" type="button" data-act="prefix" data-prefix="sym:">sym:</button><button class="hint-chip" type="button" data-act="prefix" data-prefix="file:">file:</button><button class="hint-chip" type="button" data-act="prefix" data-prefix="/">/正则/</button><span class="sep">|</span><span>示例</span><button class="hint-chip" type="button" data-act="example" data-q="order">order</button><button class="hint-chip" type="button" data-act="example" data-q="OrderService timeout">OrderService timeout</button><button class="hint-chip" type="button" data-act="example" data-q="cursor">cursor</button></div>
+    ${state.searchError?`<div class="banner bad"><span class="banner-ico">${ICONS.warning}</span><div><div class="banner-title">检索没有完成</div><div class="banner-body">${esc(state.searchError.message)}</div><div class="banner-actions"><button class="btn" type="button" data-act="retry-search">再试一次</button></div></div></div>`:''}
+    ${state.searchLoading?`<div class="loading">在等节点回包</div>`:''}
+    ${!metrics && !state.searchLoading && state.target ? searchIntro() : ''}
+    ${metrics?renderSearchResult(metrics):''}
+  </div>`
+}
+function searchIntro(){
+  return `<div class="empty" style="margin-top:22px"><div class="empty-ico">${ICONS.search}</div><b>输入一个检索式</b><p>命中会带固定 commit、行号和 ref。点一行打开文件，或把 ref 拿到文件页。示例可以直接跑。</p><div class="option-row" style="justify-content:center;margin-top:14px"><button class="option" type="button" data-act="example-run" data-q="order"><b>order</b><span>宽匹配</span></button><button class="option" type="button" data-act="example-run" data-q="OrderService timeout"><b>OrderService timeout</b><span>多词</span></button><button class="option" type="button" data-act="example-run" data-q="sym:OrderService"><b>sym:OrderService</b><span>符号</span></button></div></div>`
+}
+function renderSearchResult(result){
+  const matches=result.matches || []
+  const status=result.status
+  const loaded=matches.length
+  const total=result.total ?? loaded
+  const hasMore=Boolean(result.more)
+  if(status==='need_repo'||status==='need_branch') return `<div class="banner info"><span class="banner-ico">${ICONS.info}</span><div><div class="banner-title">目标需要重新确认</div><div class="banner-body">${esc(result.ask?.question || '这个任务里的仓库或分支确认已经过期。')}</div><div class="banner-actions"><button class="btn" type="button" data-act="go" data-view="branches">回分支页重新确认</button><button class="btn" type="button" data-act="open-logs">看原始回包</button></div></div></div>`
+  if(status!=='ready') return `<div class="banner ${status==='unknown'||status==='expired'?'warn':'bad'}"><span class="banner-ico">${ICONS.warning}</span><div><div class="banner-title">${esc(statusOf(status).label)}</div><div class="banner-body">${esc(result.why || result.message || '节点没有给出可用回包')}</div><div class="banner-next">${result.requestId?`requestId ${esc(result.requestId)}`:`${esc(result.next || '')}`}</div><div class="banner-actions"><button class="btn" type="button" data-act="retry-search">再试一次</button><button class="btn" type="button" data-act="open-logs">看原始回包</button></div></div></div>`
+  if(!matches.length) return `<div class="empty"><div class="empty-ico">${ICONS.search}</div><b>没有命中</b><p>换一个关键词，或者把检索式缩到符号名、文件名。插件不会把“没有命中”伪装成成功。</p></div>`
+  return `<div class="result-head"><div class="result-count">${num(loaded)} 处命中<small>${loaded!==total?`已读 ${num(loaded)} / 共 ${num(total)} 条`:`共 ${num(total)} 条`} · ${result.truncated?'窗口已截断':'未截断'}</small></div>
+    <div class="result-actions">${result.more?`<span class="toolbar-note">剩余 ${num(result.more.remaining)} 条</span>`:''}${result.more?`<button class="btn" type="button" data-act="more">读取下一页 ${ICONS.right}</button>`:''}</div></div>
+    ${result.skipped?`<div class="warn-note">节点窗口里有 ${num(result.skipped)} 条缺 commit/路径/行号的命中，已被插件跳过。</div>`:''}
+    <div class="table" style="border-top:0">${matches.map(match=>hitRow(match,result)).join('')}</div>
+    <div class="pager"><span>${result.more?`下一页从令牌读取，不重新打节点`:`已到窗口末尾`}</span><span class="mono">${result.more?esc(result.more.cursor):''}</span></div>`
+}
+function hitRow(match,result){
+  const lastSlash=match.path.lastIndexOf('/')
+  const dir=lastSlash>=0?match.path.slice(0,lastSlash+1):''
+  const base=lastSlash>=0?match.path.slice(lastSlash+1):match.path
+  return `<article class="hit">
+    <div class="hit-main" data-act="open-hit" data-ref="${esc(match.ref)}" data-line="${match.line}" data-path="${esc(match.path)}" style="cursor:pointer">
+      <div class="hit-path"><span class="dir">${esc(dir)}</span><b>${esc(base)}</b><span class="line">:${match.line}</span></div>
+      <pre class="preview">${esc(match.preview || '')}</pre>
+    </div>
+    <div class="hit-side"><span class="commit" title="固定 commit">${esc(shortCommit(match.commit))}</span><span class="ref-chip">${esc(match.ref)}</span><button class="icon-btn" type="button" data-act="copy" data-copy="${esc(match.ref)}" aria-label="复制 ref">${ICONS.copy}</button></div>
+  </article>`
+}
+function renderOpen(){
+  const opened=state.open
+  const recent=state.search?.matches || []
+  return `<div class="wrap">
+    ${head('','文件','按 ref 打开固定版本。窗口、单行长度和单次字符预算都由插件校验；可疑内容会回 unknown，不会当证据。',opened?`<button class="btn" type="button" data-act="go" data-view="search">回检索</button>`:'')}
+    <div class="ref-bar"><label class="field">${ICONS.file}<input id="refInput" value="${esc(opened?.ref || '')}" placeholder="f_1234abcd" aria-label="ref"></label><button class="btn btn-primary" type="button" data-act="open-ref">${state.openLoading?'打开中…':'打开'}</button></div>
+    ${state.openError?`<div class="banner bad"><span class="banner-ico">${ICONS.warning}</span><div><div class="banner-title">打开没有完成</div><div class="banner-body">${esc(state.openError.message)}</div></div></div>`:''}
+    ${state.openLoading?`<div class="loading">读取文件窗口</div>`:''}
+    ${opened ? (opened.status==='ok'?renderOpened(opened):openedStatusPanel(opened)) : emptyOpen(recent)}
+    ${renderBatch()}
+  </div>`
+}
+function openedStatusPanel(opened){
+  const tone=opened.status==='unknown'||opened.status==='expired'?'warn':'bad'
+  return `<div class="banner ${tone}"><span class="banner-ico">${ICONS.warning}</span><div><div class="banner-title">${esc(statusOf(opened.status).label)}</div><div class="banner-body">${esc(opened.why || opened.message || '插件没有把这段内容当作可验证的固定版本证据。')}</div><div class="banner-next">${esc(opened.next || '')}${opened.requestId?` · requestId ${esc(opened.requestId)}`:''}</div><div class="banner-actions"><button class="btn" type="button" data-act="open-logs">看原始回包</button>${opened.status==='expired'?`<button class="btn" type="button" data-act="go" data-view="search">回检索取新 ref</button>`:''}</div></div></div>`
+}
+function emptyOpen(recent){
+  return `<div class="empty"><div class="empty-ico">${ICONS.file}</div><b>还没有打开文件</b><p>${recent.length?'从检索结果里点一条命中，或者把上面的 ref 粘进来。':'先去检索拿一个带 ref 的命中。'}</p>${recent.length?`<div class="option-row" style="justify-content:center;margin-top:14px">${recent.slice(0,5).map(item=>`<button class="option" type="button" data-act="open-hit" data-ref="${esc(item.ref)}" data-line="${item.line}" data-path="${esc(item.path)}"><b>${esc(item.path.split('/').pop())}</b><span>:${item.line}</span></button>`).join('')}</div>`:''}</div>`
+}
+function renderOpened(opened){
+  const lines=String(opened.content ?? '').split('\n')
+  const hitLine=Number(opened.hitLine || opened.line || 0)
+  const start=Number(opened.startLine || 1)
+  const pct=Math.min(100,Math.round((Number(opened.contentChars||0)/12000)*100))
+  return `<div class="open-meta">
+    <span><b>${esc(opened.path)}</b></span><span class="commit-full" title="完整 commit">${esc(opened.commit)}</span><span class="commit-short" title="${esc(opened.commit)}">${esc(shortCommit(opened.commit))}</span><span>L${start}–${opened.endLine}</span><span class="meta-spring"></span>
+    <span class="window-controls">前 <input id="beforeInput" type="number" min="0" max="299" value="${opened.before ?? 20}"> 后 <input id="afterInput" type="number" min="0" max="299" value="${opened.after ?? 79}"> <button class="btn" type="button" data-act="reopen">重新打开</button></span>
+    <span class="budget"><span>${num(opened.contentChars)} / 12,000</span><span class="budget-track"><span class="budget-fill" style="width:${pct}%"></span></span></span>
+  </div>
+  <div class="code-box"><table class="code-table"><tbody>${lines.map((line,index)=>{
+    const number=start+index
+    const hit=hitLine>0 && number===hitLine
+    return `<tr class="${hit?'hit-line':''}"><td class="ln">${number}</td><td class="src">${esc(line) || ' '}</td></tr>`
+  }).join('')}</tbody></table></div>
+  <div class="pager"><span>${opened.contentTruncated?'内容被字符预算裁剪；命中行仍在窗口内。':'内容未被裁剪'}${opened.sourceTaskId?` · 来自任务 ${esc(opened.sourceTaskId)}`:''}</span><button class="btn" type="button" data-act="copy" data-copy="${esc(opened.ref)}">${ICONS.copy} 复制 ref</button></div>`
+}
+function renderBatch(){
+  const result=state.batch
+  return `<section class="batch"><div class="panel-head"><h2>批量打开</h2><span class="aside">最多 3 个 ref · 总预算 24,000 字符</span></div>
+    <textarea id="batchInput" placeholder="一行一个 ref，最多 3 个。例如 f_1234abcd">${esc(state.batchDraft || '')}</textarea>
+    <div class="form-actions"><button class="btn" type="button" data-act="batch-open">${state.batchLoading?'打开中…':'批量打开'}</button><span class="warn-note">单条失败只标该条，不影响其余。</span></div>
+    ${result?`<div class="batch-results">${result.results.map(item=>`<div class="batch-item"><div class="batch-item-head">${statusPill(item.status)}<span class="b-path">${esc(item.path || item.ref)}</span><span>${esc(shortCommit(item.commit))}</span><span>${item.contentChars?`${num(item.contentChars)} 字符`:''}</span></div>${item.status==='ok'?`<pre>${esc(String(item.content||'').slice(0,900))}${String(item.content||'').length>900?'\n…（预览截断）':''}</pre>`:`<pre>${esc(item.why || item.message || '没有内容')}</pre>`}</div>`).join('')}</div>`:''}
+  </section>`
+}
+function renderTools(){
+  const node=state.node
+  const metrics=node?.metrics || {calls:0,status:{},reasons:{},catalog:{}}
+  const reasons=Object.entries(metrics.reasons||{}).sort((a,b)=>b[1]-a[1]).slice(0,6)
+  return `<div class="wrap">
+    ${head('','工具','code_server 的连接信息、code_alias 的别名库，以及 code 的参数手册。地址改动只在预览进程里生效。','')}
+    <div class="two-col">
+      <section class="panel-box">
+        <h2>code_server</h2><div class="sub">当前节点与进程计数。真实 DSH 里换地址还要过宿主审批。</div>
+        <dl class="kv">
+          <dt>地址</dt><dd>${esc(node?.nodeUrl || '—')}</dd>
+          <dt>来源</dt><dd class="plain">${node?.mode==='demo'?'演示节点（不连接网络）':'手动 / 已保存地址'}</dd>
+          <dt>证书</dt><dd>${node?.tlsVerify==='verify'?'校验':'不校验（默认，兼容自签名）'}</dd>
+          <dt>插件版本</dt><dd>v${esc(node?.pluginVersion || '0.7.20')}</dd>
+        </dl>
+        <div class="stats-grid">
+          <div class="stat-cell"><div class="stat-label">调用</div><div class="stat-num">${num(metrics.calls)}</div></div>
+          <div class="stat-cell"><div class="stat-label">目录 hit</div><div class="stat-num">${num(metrics.catalog?.hit)}</div></div>
+          <div class="stat-cell"><div class="stat-label">目录 miss</div><div class="stat-num">${num(metrics.catalog?.miss)}</div></div>
+        </div>
+        ${reasons.length?`<div class="reason-list">${reasons.map(([reason,count])=>`<div class="reason-row"><span>${esc(reason)}</span><span>${num(count)}</span></div>`).join('')}</div>`:`<div class="warn-note">失败原因会在这里累计；成功调用不写原因。</div>`}
+        <div class="node-form">
+          <div class="micro">切换数据源</div>
+          <label class="field" style="margin-top:7px">${ICONS.terminal}<input id="nodeUrlInput" value="${esc(state.nodeDraft)}" placeholder="https://search.example:7443" aria-label="节点地址"></label>
+          <select id="tlsSelect" aria-label="证书校验"><option value="insecure" ${!state.tlsDraft?'selected':''}>TLS 不校验（默认）</option><option value="verify" ${state.tlsDraft?'selected':''}>TLS 校验证书</option></select>
+          <div class="form-actions"><button class="btn btn-primary" type="button" data-act="node-connect">${node?.mode==='live'?'重新连接':'连接实时节点'}</button>${state.node?.savedNodeUrl?`<button class="btn" type="button" data-act="node-saved">用 DSH 已保存地址</button>`:''}<button class="btn" type="button" data-act="node-demo">切回演示节点</button></div>
+          ${state.node?.savedNodeUrl?`<div class="warn-note">检测到 DSH 已保存地址：<span class="mono">${esc(state.node.savedNodeUrl)}</span></div>`:'<div class="warn-note">没有检测到 DSH 保存的 node.json；演示节点开箱可用。</div>'}
+        </div>
+      </section>
+      <section class="panel-box">
+        <h2>code_alias</h2><div class="sub">口语别名。写操作落在临时目录，不会碰 DSH 的 aliases.json。</div>
+        <div class="alias-table">${state.aliases.length?state.aliases.map(alias=>`<div class="alias-row"><div><div class="a-name">${esc(alias.name)}</div><div class="a-target">${esc(alias.gitUrl)}${alias.branch?` · ${esc(alias.branch)}`:''}</div></div><button class="icon-btn" type="button" data-act="alias-remove" data-name="${esc(alias.name)}" aria-label="删除别名">${ICONS.x}</button></div>`).join(''):`<div class="empty-line">别名库是空的。下面加一个，或者先去仓库页选一个仓库。</div>`}</div>
+        ${state.aliasSkipped?`<div class="warn-note">文件里有 ${num(state.aliasSkipped)} 条读不出来的行；写操作会被拒绝，先修文件。</div>`:''}
+        <div class="alias-form">
+          <input id="aliasName" value="${esc(state.aliasNameDraft)}" placeholder="别名，例如 支付中心" aria-label="别名">
+          <select id="aliasRepo" aria-label="选择仓库">${state.repos.map(repo=>`<option value="${esc(repo.repoId)}">${esc(repo.name)}</option>`).join('')}</select>
+          <input id="aliasBranch" value="${esc(state.aliasBranchDraft)}" placeholder="分支（可选，短名或 refs/heads/…）" aria-label="分支">
+          <div class="form-actions"><button class="btn btn-primary" type="button" data-act="alias-add">记下别名</button><span class="warn-note">${esc(state.aliasFeedback || `临时库：${state.aliasHome || '…'}`)}</span></div>
+        </div>
+        ${state.aliasPending?`<div class="conflict">同名别名已指向别的目标。<button class="btn" style="margin-left:8px" type="button" data-act="alias-replace">覆盖它</button></div>`:''}
+      </section>
+    </div>
+    <section class="panel" style="border-top-color:var(--border)">
+      <div class="panel-head"><h2>code 参数</h2><span class="aside">${esc('14 个参数 · 定位 / 检索 / 读取')}</span></div>
+      <div class="table"><div class="table-head" style="grid-template-columns:120px 70px minmax(0,1fr)"><span>参数</span><span>类型</span><span>说明</span></div>
+        ${CODE_PARAMS.map(([name,type,description])=>`<div class="branch-row" style="grid-template-columns:120px 70px minmax(0,1fr)"><span class="mono" style="font-size:10.5px">${esc(name)}</span><span class="branch-src">${esc(type)}</span><span style="font-size:11px;color:var(--ink-2)">${esc(description)}</span></div>`).join('')}
+      </div>
+    </section>
+    <section class="panel" style="margin-top:26px">
+      <div class="panel-head"><h2>13 个状态</h2><span class="aside">状态是判别类型，why 只是给人看的</span></div>
+      <div class="table"><div class="table-head" style="grid-template-columns:130px minmax(0,1fr)"><span>状态</span><span>下一步</span></div>
+        ${STATUS_ORDER.map(key=>`<div class="branch-row" style="grid-template-columns:130px minmax(0,1fr)"><span>${statusPill(key)}</span><span style="font-size:11px;color:var(--ink-2)">${esc(STATUS_NEXT[key]||'')}</span></div>`).join('')}
+      </div>
+    </section>
+  </div>`
+}
+const CODE_PARAMS = [
+  ['text','string','提炼后的仓库和分支词，例如 online sit；不要整句或类名。'],
+  ['repo','string','仓库名或别名。'],
+  ['branch','string','只放分支名。'],
+  ['query','string','搜索式，支持 sym:/file:/正则。'],
+  ['ref','string','f_ 引用。'],
+  ['resolutionId','string','原样回传。'],
+  ['optionValue','string','ask 选项值。'],
+  ['page','number','页码。'],
+  ['pageSize','number','仓库 10，分支 5。'],
+  ['taskId','string','同任务回传。'],
+  ['cursor','string','续页令牌。'],
+  ['refs','array','多个引用，最多 3 个。'],
+  ['before','number','前 N 行，默认 20，上限 299。'],
+  ['after','number','后 N 行，默认 79，与 before 合计不超过 299。'],
+]
+const STATUS_NEXT = {
+  ready:'任务已就绪；没有 query 时给目标卡片，有 query 时返回命中。',
+  ok:'内容已返回，可以直接引用或继续打开别处。',
+  indexing:'分支索引在构建，等 60 秒再查一次。',
+  need_repo:'用 ask.options[].value 回答仓库。',
+  need_branch:'回答分支卡片，或传 branch 让插件再确认。',
+  unknown:'没有可用命中，或打开内容无法验证；换条件重来。',
+  invalid:'按 field / expected 改参数后重试。',
+  expired:'卡片、ref 或续页令牌已过期，重新定位或检索。',
+  not_found:'节点没有配置仓库，检查节点仓库列表。',
+  denied:'宿主拒绝了地址变更，原地址未变。',
+  unavailable:'传输失败或节点不可达；只有这一类允许走备用网关。',
+  error:'节点有响应但失败，保留 requestId，缩小范围。',
+  aborted:'调用被取消，不要自动重试。',
+}
+function fmtStamp(raw){
+  const t=Date.parse(String(raw??''))
+  if(Number.isNaN(t)) return String(raw??'—')
+  const d=new Date(t)
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`
+}
+function compactJson(value){
+  try{const text=JSON.stringify(value);return !text?'{}':(text.length>160?text.slice(0,160)+'…':text)}catch{return String(value)}
+}
+function dshStatus(call){
+  if(call.status==='ok'&&call.tool!=='code') return {label:'成功',tone:'ok'}
+  if(call.status==='ok') return {label:'已打开',tone:'ok'}
+  return statusOf(call.status)
+}
+function dshResultLine(call){
+  const r=call.result||{}
+  if(call.tool==='code_server') return `${r.nodeUrl||'—'} · v${r.pluginVersion||'—'}`
+  if(call.tool==='code_alias'){const n=(r.aliases||[]).length;return `别名 ${n} 个${r.skipped?` · 跳过 ${r.skipped}`:''}`}
+  if(r.status==='ok'&&r.ref) return `${r.path} · ${r.startLine}-${r.endLine} 行`
+  if(r.status==='need_repo') return `仓库 ${r.total??'—'} 个 · 待选`
+  if(r.status==='need_branch'){const n=r.ask?.options?.length;return `分支 ${n??'—'} 个候选 · 待选`}
+  if(r.status==='ready'&&Array.isArray(r.matches)) return `${r.matches.length} 条命中${r.more?' · 有下一页':''}`
+  if(r.status==='ready'){const repo=r.repo?.name||r.repo||'';const branch=r.branch?.name||r.branch||'';return `目标 ${repo||'—'}${branch?' / '+branch:''} 已确认`}
+  return r.why||r.message||r.next||statusOf(r.status).label
+}
+async function loadDsh(){
+  state.dshLoading=true;state.dshError=null;renderCurrent()
+  try{
+    const data=await api('/api/dsh-e2e')
+    state.dsh=data.evidence||null
+    state.dshLoaded=true
+  }catch(error){state.dshError=error}
+  finally{state.dshLoading=false;renderCurrent()}
+}
+function renderDsh(){
+  const ev=state.dsh
+  const calls=ev?.calls||[]
+  const tools=[...new Set(calls.map(call=>call.tool))]
+  if(!ev){
+    return `<div class="wrap">
+      ${head('HOST E2E','DSH 联调','这里放 DSH 宿主收到的真实 tool_call，而不是页面直连。',`<button class="btn" type="button" data-act="reload-dsh">${ICONS.refresh} 重新读取</button>`)}
+      ${state.dshError?`<div class="banner bad"><span class="banner-ico">${ICONS.warning}</span><div><div class="banner-title">证据没有读到</div><div class="banner-body">${esc(state.dshError.message)}</div></div></div>`:''}
+      <div class="empty"><div class="empty-ico">${ICONS.terminal}</div><b>还没有 DSH 联调记录</b><p>先在隔离 profile 里跑一轮真实模型调用，结果写到 ui/dsh-e2e.json，再回来刷新。</p><pre class="e2e-code">node ui/fake-node.mjs
+
+$env:FINNO_API_KEY = '&lt;模型密钥&gt;'
+dsh --profile code-search-e2e --json '&lt;联调提示词&gt;'</pre></div>
+    </div>`
+  }
+  const usage=ev.usage
+  return `<div class="wrap">
+    ${head('HOST E2E','DSH 联调','模型在 DSH 里按工具协议发出请求，宿主执行 code_server、code_alias、code，再把回包交回模型。下面按发生顺序保留每一次调用。',`<button class="btn" type="button" data-act="reload-dsh">${ICONS.refresh} 重新读取</button>`)}
+    <div class="e2e-hero">
+      <div>
+        <div class="e2e-tag"><i></i>REAL TOOL CALLS · NOT PAGE MOCK</div>
+        <h2>${calls.length} 次工具调用，全部有 DSH 回包</h2>
+        <p class="e2e-lede">这是 ${esc(ev.profile)} profile 的一轮真实会话：模型先查节点，再列别名，然后从仓库卡片选到分支，检索到一条命中，按 ref 打开文件。页面前面的自检走的是 CodeTool 直调；这一段走的是 DSH 的工具注册与 Agent 调用层。</p>
+        <div class="e2e-facts">
+          <span class="e2e-fact">${tools.length} 个工具</span>
+          <span class="e2e-fact">${esc(ev.model)}</span>
+          <span class="e2e-fact">${esc(ev.nodeUrl)}</span>
+          <span class="e2e-fact">${usage?`${num(usage.totalTokens)} tokens`:'一轮完成'}</span>
+        </div>
+      </div>
+      <div class="e2e-side"><b>${esc(fmtStamp(ev.generatedAt))}</b>${esc(ev.sessionId||'session —')}<br>${usage?`in ${num(usage.inputTokens)} · out ${num(usage.outputTokens)}`:''}</div>
+    </div>
+    <div class="e2e-note"><b>这页验证什么</b><p>验证 DSH 宿主确实把三个工具暴露给了模型，模型也确实按回包一步步调用了它们。插件本身是 host-only：它注册的是工具，不是 DSH 客户端页面；这张控制台留在外部，不冒充 DSH 内置 UI。</p></div>
+    <section class="e2e-list" aria-label="DSH tool calls">
+      ${calls.map((call,index)=>{
+        const st=dshStatus(call)
+        return `<details class="e2e-call">
+          <summary>
+            <span class="e2e-num">${String(index+1).padStart(2,'0')}</span>
+            <span class="e2e-tool">${esc(call.tool)}</span>
+            <span class="e2e-args">${esc(compactJson(call.input))}</span>
+            <span class="e2e-preview"><span class="status ${st.tone}"><i></i>${esc(st.label)}</span> · ${esc(dshResultLine(call))}</span>
+            <span class="check-caret">${ICONS.caret}</span>
+          </summary>
+          <div class="e2e-body"><div class="json-grid">
+            <div class="json-block"><div class="json-label"><span>request</span><span>tool input</span></div><pre>${esc(jsonText(call.input))}</pre></div>
+            <div class="json-block"><div class="json-label"><span>response</span><span>DSH tool result</span></div><pre>${esc(jsonText(call.result))}</pre></div>
+          </div></div>
+        </details>`
+      }).join('')}
+    </section>
+    ${ev.final?`<div class="e2e-final"><div class="micro">模型最终回答</div><blockquote>${esc(ev.final)}</blockquote></div>`:''}
+    <section class="e2e-repro"><h2>复现这一轮</h2><p>测试 profile 在 %USERPROFILE%\\.dsh\\profiles\\code-search-e2e；密钥只从进程环境读取，不写进 profile，也不进页面。</p><pre class="e2e-code">node ui/fake-node.mjs
+
+# 另一个终端
+$env:FINNO_API_KEY = '&lt;模型密钥&gt;'
+dsh --profile code-search-e2e --json '&lt;联调提示词&gt;' *> "$env:TEMP\\dsh-e2e.jsonl"
+node ui/dsh-e2e.mjs "$env:TEMP\\dsh-e2e.jsonl"</pre></section>
+  </div>`
+}
+function renderContract(){
+  const result=state.selfcheck
+  const pass=result?result.passed:0
+  const total=result?result.total:0
+  const pct=total?Math.round(pass/total*100):0
+  return `<div class="wrap">
+    ${head('','接口自检','把 code 的定位、检索、续页、打开和边界参数跑一遍。每条检查都留了请求与回包。',`<button class="btn btn-primary" type="button" data-act="run-check">${state.selfcheckLoading?'运行中…':'运行自检'}</button>`)}
+    <div class="summary">
+      <div class="ring" style="--pct:${pct}%"><div class="ring-inner">${result?`${pass}/${total}`:'—'}</div></div>
+      <div class="summary-copy"><b>${result?(result.ok?'全部通过':'有检查失败，展开看回包'):'还没有运行'}</b><span>${result?`${result.durationMs}ms · ${result.calls.length} 次真实调用 · 演示节点`:'自检使用独立的演示节点与会话，不污染当前目标。'}</span></div>
+      <div class="summary-meta">${result?`plugin v${esc(result.pluginVersion)}<br>${fmtTime(Date.now())} 运行`:'13 个状态 · 14 个参数'}</div>
+    </div>
+    ${state.selfcheckError?`<div class="banner bad"><span class="banner-ico">${ICONS.warning}</span><div><div class="banner-title">自检没有跑完</div><div class="banner-body">${esc(state.selfcheckError.message)}</div></div></div>`:''}
+    ${result?groupChecks(result.checks):''}
+    ${renderPaste()}
+    ${renderDrill()}
+  </div>`
+}
+function groupChecks(checks){
+  const groups=[]
+  for(const check of checks){const group=groups.find(item=>item.name===check.group);if(group) group.items.push(check);else groups.push({name:check.group,items:[check]})}
+  return groups.map(group=>`<section class="check-group"><div class="check-group-head"><h2>${esc(group.name)}</h2><span>${group.items.filter(item=>item.pass).length}/${group.items.length} 通过</span></div>
+    ${group.items.map(check=>`<details class="check"><summary><span class="check-icon ${check.pass?'pass':'fail'}">${check.pass?ICONS.check:ICONS.x}</span><span class="check-name">${esc(check.name)}</span><span class="check-ms">${check.ms}ms</span><span class="check-caret">${ICONS.caret}</span></summary>
+      <div class="check-body"><p>${esc(check.detail)}</p><div class="json-grid"><div class="json-block"><div class="json-label"><span>request</span><span>code args</span></div><pre>${esc(jsonText(check.request))}</pre></div><div class="json-block"><div class="json-label"><span>response</span><span>JSON</span></div><pre>${esc(jsonText(check.response))}</pre></div></div></div>
+    </details>`).join('')}
+  </section>`).join('')
+}
+function renderPaste(){
+  return `<section class="paste"><h2>粘贴回包检查</h2><p>从 DSH 里复制一段 code 的真实回包，粘进来检查字段与预算。适合验证 live 节点，或排查某个状态为什么长这样。</p>
+    <textarea id="payloadInput" placeholder='{"status":"ready","total":8,"matches":[{"ref":"f_...","path":"src/x.ts","line":12,"commit":"..."}]}'>${esc(state.payloadDraft)}</textarea>
+    <div class="paste-actions"><button class="btn" type="button" data-act="inspect">检查这段回包</button>${state.findings?`<span class="toolbar-note">${state.findings.filter(item=>item.ok).length}/${state.findings.length} 项通过</span>`:''}</div>
+    ${state.findings?`<div class="findings">${state.findings.map(item=>`<div class="finding"><span class="${item.ok?'ok':'bad'}">${item.ok?ICONS.check:ICONS.x}</span><span>${esc(item.label)}</span><span class="f-detail">${esc(item.detail||'')}</span></div>`).join('')}</div>`:''}
+  </section>`
+}
+function renderDrill(){
+  return `<section class="drill"><h2>状态演练</h2><p>十三种回包的界面形态。点一个状态，看页面会怎样告知用户、下一步给什么。</p>
+    <div class="drill-btns">${STATUS_ORDER.map(key=>`<button class="drill-btn ${state.drill===key?'active':''}" type="button" data-act="drill" data-status="${key}">${key}</button>`).join('')}</div>
+    ${state.drill?`<div class="drill-preview">${statusPill(state.drill)}<div class="banner-body" style="margin-top:9px">${esc(DRILL[state.drill].body)}</div><div class="banner-next">${esc(DRILL[state.drill].next)}</div></div>`:''}
+  </section>`
+}
+const DRILL = {
+  ready:{body:'目标已确认，announce 可以直接播报。',next:'要检索时在 code 里传 query。'},
+  ok:{body:'内容非空，commit 与请求一致，窗口落在请求范围内。',next:'可以直接引用；换行窗用 before / after 再打开。'},
+  indexing:{body:'分支索引还没就绪，插件已在后台触发 /sync。',next:'等 60 秒后用同一参数再查一次，不要立刻重复调用。'},
+  need_repo:{body:'仓库还没确认。卡片给出 1–50 个候选，带 reason 和 recommended。',next:'用 ask.options[].value 传 optionValue；新目标拆成 repo / branch 重传。'},
+  need_branch:{body:'仓库已确认，分支还没确认。卡片只展示建议窗口。',next:'回答卡片，或传 branch；候选外分支会再确认一次。'},
+  unknown:{body:'没有可用命中，或打开内容无法作为固定版本证据。',next:'扩大检索范围或重新定位；不要把 unknown 当作“没有命中”。'},
+  invalid:{body:'参数类型或取值不对，回包带 field / expected / received。',next:'按字段改对再重试，不要原样重放。'},
+  expired:{body:'卡片、ref 或续页令牌已经过期。',next:'重新定位或重新检索，拿新的令牌。'},
+  not_found:{body:'节点没有配置任何仓库。',next:'让管理员检查节点仓库配置；不要自己猜仓库。'},
+  denied:{body:'宿主没有批准地址变更，原地址未变。',next:'地址保持原值；需要更换时让用户手动确认。'},
+  unavailable:{body:'传输层失败或节点不可达，页面会显示 nodeUrl。',next:'检查 VPN / DNS / TLS；只有这一类允许走 dsh_hub_code_search。'},
+  error:{body:'节点有响应但失败，或者预算耗尽。',next:'保留 requestId，缩小范围；不要换仓库逐个试。'},
+  aborted:{body:'调用被取消，插件没有完成这次请求。',next:'不要自动重试；用户要求继续时再发起。'},
+}
+function inspectPayload(payload){
+  const findings=[]
+  const add=(ok,label,detail='')=>findings.push({ok,label,detail:String(detail)})
+  if(!payload || typeof payload!=='object' || Array.isArray(payload)){return [{ok:false,label:'回包是 JSON 对象',detail:typeof payload}]}
+  if(typeof payload.status!=='string') add(false,'含 status 字段','缺少')
+  else add(STATUS[payload.status]!==undefined,'status 属于 13 个状态词',payload.status)
+  if(payload.taskId!==undefined) add(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(payload.taskId),'taskId 格式合法',payload.taskId)
+  if(payload.resolutionId!==undefined) add(/^r_[0-9a-f]{12}$/.test(payload.resolutionId),'resolutionId 为 r_ + 12 位十六进制',payload.resolutionId)
+  if(payload.cursor!==undefined) add(/^q_[0-9a-f]{8}$/.test(payload.cursor),'cursor 为 q_ + 8 位十六进制',payload.cursor)
+  if(payload.more?.cursor!==undefined) add(/^q_[0-9a-f]{8}$/.test(payload.more.cursor),'more.cursor 格式合法',payload.more.cursor)
+  if(payload.ask?.options!==undefined){
+    add(Array.isArray(payload.ask.options),'ask.options 是数组',typeof payload.ask.options)
+    if(Array.isArray(payload.ask.options)){
+      add(payload.ask.options.length>0,'ask.options 非空',`${payload.ask.options.length} 个`)
+      add(payload.ask.options.length<=50,'ask.options 不超过 50 个',payload.ask.options.length)
+      add(payload.ask.options.every(item=>typeof item.value==='string'),'每个选项都有 value','')
+    }
+  }
+  if(payload.matches!==undefined){
+    add(Array.isArray(payload.matches),'matches 是数组',typeof payload.matches)
+    if(Array.isArray(payload.matches)){
+      add(payload.matches.length<=20,'命中窗口不超过 20 条',payload.matches.length)
+      add(payload.matches.every(item=>/^f_[0-9a-f]{8}$/.test(item.ref||'')),'每个命中都有合法 ref','')
+      add(payload.matches.every(item=>/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(item.commit||'')),'每个命中都有完整 commit','')
+      add(payload.matches.every(item=>Number.isSafeInteger(item.line)&&item.line>=1),'每个命中都有正行号','')
+      add(payload.matches.every(item=>typeof item.preview==='string'&&item.preview.length<=242),'preview 不超过 240 字符','')
+    }
+  }
+  if(payload.ref!==undefined) add(/^f_[0-9a-f]{8}$/.test(payload.ref),'ref 格式合法',payload.ref)
+  if(payload.commit!==undefined) add(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(payload.commit),'commit 是完整哈希',payload.commit)
+  if(payload.startLine!==undefined||payload.endLine!==undefined){
+    add(Number.isSafeInteger(payload.startLine)&&Number.isSafeInteger(payload.endLine),'行号窗口是整数',`${payload.startLine}–${payload.endLine}`)
+    add(payload.endLine>=payload.startLine,'行号窗口不倒置','')
+    add(payload.endLine-payload.startLine+1<=300,'行号窗口不超过 300 行',payload.endLine-payload.startLine+1)
+  }
+  if(payload.contentChars!==undefined){
+    add(Number.isInteger(payload.contentChars)&&payload.contentChars<=12000,'contentChars 不超过 12,000',payload.contentChars)
+    if(typeof payload.content==='string') add(payload.content.length===payload.contentChars,'contentChars 与 content 长度一致',`${payload.content.length}/${payload.contentChars}`)
+  }
+  if(payload.results!==undefined){
+    add(Array.isArray(payload.results),'results 是数组',typeof payload.results)
+    if(Array.isArray(payload.results)) add(payload.results.length<=3,'批量结果不超过 3 条',payload.results.length)
+  }
+  return findings
+}
+function openLogs(){state.logsOpen=true;$('#drawer').classList.add('open');$('#scrim').classList.add('open');renderDrawer()}
+function closeLogs(){state.logsOpen=false;$('#drawer').classList.remove('open');$('#scrim').classList.remove('open')}
+function renderDrawer(){
+  const body=$('#drawerBody')
+  if(!state.logs.length){body.innerHTML=`<div class="empty-line" style="margin-top:14px">还没有调用。页面上的每次 code 调用都会留在这里。</div>`;return}
+  body.innerHTML=state.logs.map(item=>`<details class="log-row" ${item.open?'open':''}><summary class="log-top" style="list-style:none;cursor:pointer"><span class="time">${fmtTime(item.at)}</span>${statusPill(item.json?.status)}<span class="toolbar-note">${item.ms}ms</span><span class="log-args">${esc(argsSummary(item.args))}</span></summary><div class="log-json"><pre>${esc(jsonText({request:item.args,response:item.json}))}</pre></div></details>`).join('')
+}
+function setTarget(json){
+  if(!json.repo) return
+  state.target={repo:json.repo.name||json.repo.displayName,repoId:json.repo.repoId,gitUrl:json.repo.gitUrl,branch:json.branch,taskId:json.taskId||state.taskId,announce:json.announce||''}
+  state.taskId=json.taskId||state.taskId
+  state.branchCard=null
+  state.repoCard=null
+  state.branchError=null
+  saveSession()
+  toast(state.target.announce||`目标确认：${state.target.repo} @ ${state.target.branch}`)
+}
+async function beginRepo(repo){
+  if (!repo) return
+  state.selectedRepo=repo; state.branchCard=null; state.repoCard=null; state.branchError=null; state.branches=null; saveSession()
+  state.branchLoading=true
+  go('branches')
+  try{
+    const first=await callCode({text:repo.name})
+    let json=first.json
+    if(json.status==='need_repo'){
+      const option=(json.ask?.options||[]).find(item=>item.value===`repo:${repo.repoId}` || item.label===repo.name || item.description?.includes(repo.hostPath))
+      if(option){
+        const second=await callCode({resolutionId:json.resolutionId,optionValue:option.value,taskId:json.taskId})
+        json=second.json
+      }else{state.repoCard=json;return}
+    }
+    if(json.taskId) state.taskId=json.taskId
+    if(json.status==='need_branch') state.branchCard=json
+    else if(json.status==='ready') setTarget(json)
+    else if(json.status!=='need_repo') state.branchError=new Error(json.why||json.message||statusOf(json.status).label)
+  }catch(error){state.branchError=error}
+  finally{state.branchLoading=false;renderCurrent();loadBranches(repo)}
+}
+async function chooseBranch(branchName){
+  if(!state.branchCard){await beginRepo(state.selectedRepo);if(!state.branchCard)return}
+  const card=state.branchCard
+  const visible=(card.ask?.options||[]).some(item=>item.value===branchName)
+  const taskId=card.taskId||state.taskId
+  const args=visible?{resolutionId:card.resolutionId,optionValue:branchName,taskId}:{resolutionId:card.resolutionId,branch:shortBranch(branchName),taskId}
+  try{
+    const data=await callCode(args)
+    const json=data.json
+    if(json.status==='ready'){setTarget(json);renderCurrent()}
+    else if(json.status==='need_branch'){state.branchCard=json;renderCurrent();toast('这个分支不在当前候选里，插件要求再确认一次',false)}
+    else{state.branchError=new Error(json.why||json.message||json.next||statusOf(json.status).label);renderCurrent()}
+  }catch(error){state.branchError=error;renderCurrent()}
+}
+async function runSearch(){
+  if(!state.target){toast('先确认仓库和分支',true);return}
+  state.searchLoading=true;state.searchError=null;state.search=null;renderCurrent()
+  try{
+    const data=await callCode({query:state.query,taskId:state.target.taskId||state.taskId})
+    state.search={...data.json,at:Date.now()}
+    if(data.json.taskId){state.taskId=data.json.taskId;state.target.taskId=data.json.taskId}
+    if(data.json.status==='ready'&&data.json.repo){state.target.repo=data.json.repo.name||state.target.repo}
+  }catch(error){state.searchError=error}
+  finally{state.searchLoading=false;renderCurrent()}
+}
+async function moreSearch(){
+  if(!state.search?.more) return
+  try{
+    const data=await callCode({cursor:state.search.more.cursor,taskId:state.target?.taskId})
+    const json=data.json
+    if(json.status==='ready'){
+      state.search={...state.search,matches:[...state.search.matches,...(json.matches||[])],more:json.more,truncated:json.truncated}
+    }else{state.searchError=new Error(json.why||json.next||statusOf(json.status).label)}
+  }catch(error){state.searchError=error}
+  renderCurrent()
+}
+async function openRef(ref,hit=null,before=20,after=79){
+  state.openLoading=true;state.openError=null;renderCurrent()
+  try{
+    const data=await callCode({ref,before,after,taskId:state.target?.taskId})
+    const json=data.json
+    state.open={...json,hitLine:hit?.line||0,hitPath:hit?.path||json.path,before,after,at:Date.now()}
+    if(json.status!=='ok'){state.openError=null}
+    go('open')
+  }catch(error){state.openError=error;renderCurrent()}
+  finally{state.openLoading=false;renderCurrent()}
+}
+async function batchOpen(){
+  const refs=(state.batchDraft||'').split(/\n+/).map(item=>item.trim()).filter(Boolean)
+  if(!refs.length){toast('先粘贴至少一个 ref',true);return}
+  if(refs.length>3){toast('一次最多 3 个 ref',true);return}
+  state.batchLoading=true;renderCurrent()
+  try{
+    const data=await callCode({refs,taskId:state.target?.taskId})
+    state.batch=data.json
+  }catch(error){toast(error.message,true)}
+  finally{state.batchLoading=false;renderCurrent()}
+}
+async function runSelfCheck(){
+  state.selfcheckLoading=true;state.selfcheckError=null;renderCurrent()
+  try{
+    const data=await api('/api/selfcheck',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+    state.selfcheck=data
+  }catch(error){state.selfcheckError=error}
+  finally{state.selfcheckLoading=false;renderCurrent()}
+}
+async function addAlias(replace=false){
+  const name=$('#aliasName')?.value?.trim()||''
+  const repoId=$('#aliasRepo')?.value||''
+  const branch=$('#aliasBranch')?.value?.trim()||''
+  const repo=state.repos.find(item=>item.repoId===repoId)
+  if(!name||!repo){toast('别名和仓库都要填',true);return}
+  state.aliasFeedback=''
+  try{
+    const body={args:{name,repoId,gitUrl:repo.gitUrl,...(branch?{branch}:{}),...(replace?{replace:true}:{})}}
+    const data=await api('/api/aliases',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    if(data.json?.conflict){state.aliasPending=data.json;state.aliasFeedback='别名已存在，目标不同';renderCurrent();return}
+    state.aliasPending=null;state.aliasFeedback=`已写入 ${data.json?.name||name}`
+    state.aliasNameDraft='';state.aliasBranchDraft=''
+    await loadAliases();renderCurrent()
+  }catch(error){state.aliasFeedback=error.message;renderCurrent()}
+}
+async function removeAlias(name){
+  try{
+    const data=await api('/api/aliases',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({args:{name,remove:true}})})
+    state.aliasFeedback=data.json?.removed?`已删除 ${name}`:'没有找到这个别名'
+    await loadAliases();renderCurrent()
+  }catch(error){state.aliasFeedback=error.message;renderCurrent()}
+}
+async function connectNode(useSaved=false){
+  const nodeUrl=useSaved?'':(($('#nodeUrlInput')?.value||'').trim())
+  const tlsVerify=($('#tlsSelect')?.value||'insecure')==='verify'
+  if(!useSaved&&!nodeUrl){toast('先填节点地址',true);return}
+  setBusy(true)
+  try{
+    const data=await api('/api/node',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'live',...(useSaved?{useSaved:true}:{nodeUrl}),tlsVerify})})
+    state.node=data.state
+    state.nodeDraft=''
+    state.target=null;state.taskId='';state.branches=null;state.branchCard=null;state.search=null;state.open=null
+    saveSession()
+    await loadRepos(true)
+    toast(`已切到实时节点：${data.state.nodeUrl}`)
+  }catch(error){toast(error.message,true)}
+  finally{setBusy(false);renderCurrent()}
+}
+async function useDemoNode(){
+  setBusy(true)
+  try{
+    const data=await api('/api/node',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'demo'})})
+    state.node=data.state
+    state.nodeDraft=''
+    state.target=null;state.taskId='';state.branches=null;state.branchCard=null;state.search=null;state.open=null
+    saveSession()
+    await loadRepos(true)
+    toast('已切回演示节点')
+  }catch(error){toast(error.message,true)}
+  finally{setBusy(false);renderCurrent()}
+}
+function bind(){
+  document.addEventListener('click',async event=>{
+    const target=event.target.closest('[data-act]')
+    if(!target) return
+    const act=target.dataset.act
+    try{
+      if(act==='go'){go(target.dataset.view)}
+      else if(act==='open-logs'){openLogs()}
+      else if(act==='close-logs'){closeLogs()}
+      else if(act==='open-log'){state.logs.forEach(item=>item.open=item.id===target.dataset.log);openLogs()}
+      else if(act==='select-repo'){const repo=state.repos.find(item=>item.repoId===target.dataset.repo);if(repo) await beginRepo(repo);else await loadRepos()}
+      else if(act==='pick-repo'){await pickRepoOption(target.dataset.resolution,target.dataset.value)}
+      else if(act==='pick-branch'){await chooseBranch(target.dataset.value)}
+      else if(act==='branch'){await chooseBranch(target.dataset.branch)}
+      else if(act==='repo-page'){state.repoPage=Math.max(1,Number(target.dataset.page||1));renderCurrent()}
+      else if(act==='branch-page'){loadBranches(state.selectedRepo,Math.max(1,Number(target.dataset.page||1)))}
+      else if(act==='refresh-repos'){await loadRepos(true)}
+      else if(act==='search'){await runSearch()}
+      else if(act==='more'){await moreSearch()}
+      else if(act==='retry-search'){await runSearch()}
+      else if(act==='example'){state.query=target.dataset.q;renderCurrent();$('#queryInput')?.focus()}
+      else if(act==='example-run'){state.query=target.dataset.q;renderCurrent();await runSearch()}
+      else if(act==='prefix'){const prefix=target.dataset.prefix;state.query=prefix+state.query;renderCurrent();const el=$('#queryInput');if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length)}}
+      else if(act==='open-hit'){await openRef(target.dataset.ref,{line:Number(target.dataset.line||0),path:target.dataset.path||''})}
+      else if(act==='open-ref'){const ref=($('#refInput')?.value||'').trim();if(!ref){toast('先填一个 ref',true);return}await openRef(ref)}
+      else if(act==='reopen'){const before=Number($('#beforeInput')?.value??20),after=Number($('#afterInput')?.value??79);await openRef(state.open.ref,{line:state.open.hitLine,path:state.open.path},before,after)}
+      else if(act==='batch-open'){await batchOpen()}
+      else if(act==='copy'){await navigator.clipboard.writeText(target.dataset.copy||'');toast('已复制')}
+      else if(act==='run-check'){await runSelfCheck()}
+      else if(act==='reload-dsh'){state.dshLoaded=false;await loadDsh()}
+      else if(act==='inspect'){
+        state.payloadDraft=$('#payloadInput')?.value||''
+        try{const parsed=JSON.parse(state.payloadDraft);state.findings=inspectPayload(parsed)}catch{state.findings=[{ok:false,label:'回包是合法 JSON',detail:'解析失败'}]}
+        renderCurrent()
+      }
+      else if(act==='drill'){state.drill=target.dataset.status;renderCurrent()}
+      else if(act==='node-connect'){await connectNode(false)}
+      else if(act==='node-saved'){await connectNode(true)}
+      else if(act==='node-demo'){await useDemoNode()}
+      else if(act==='alias-add'){await addAlias(false)}
+      else if(act==='alias-replace'){await addAlias(true)}
+      else if(act==='alias-remove'){await removeAlias(target.dataset.name)}
+    }catch(error){toast(error.message,true);console.error(error)}
+  })
+  document.addEventListener('input',event=>{
+    const id=event.target.id
+    if(id==='repoFilter'){state.repoFilter=event.target.value;state.repoPage=1;renderReposOnly(event.target)}
+    else if(id==='branchFilter'){/* 回车提交 */}
+    else if(id==='queryInput'){state.query=event.target.value}
+    else if(id==='batchInput'){state.batchDraft=event.target.value}
+    else if(id==='payloadInput'){state.payloadDraft=event.target.value}
+    else if(id==='nodeUrlInput'){state.nodeDraft=event.target.value}
+    else if(id==='aliasName'){state.aliasNameDraft=event.target.value}
+    else if(id==='aliasBranch'){state.aliasBranchDraft=event.target.value}
+  })
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&state.logsOpen){closeLogs();return}
+    if(event.key==='/'&&!event.target.closest('input,textarea,select')){
+      event.preventDefault();if(state.view!=='search')go('search');setTimeout(()=>$('#queryInput')?.focus(),30)
+    }
+    if(event.key==='Enter'){
+      const id=event.target.id
+      if(id==='repoFilter'){state.repoFilter=event.target.value;state.repoPage=1;renderCurrent()}
+      if(id==='branchFilter'){state.branchFilter=event.target.value;loadBranches(state.selectedRepo,1)}
+      if(id==='queryInput'){event.preventDefault();runSearch()}
+      if(id==='refInput'){event.preventDefault();$('[data-act="open-ref"]')?.click()}
+    }
+  })
+  document.addEventListener('change',event=>{
+    if(event.target.id==='branchPageSize'){state.branchPageSize=Number(event.target.value)||10;loadBranches(state.selectedRepo,1,state.branchPageSize)}
+  })
+  $('#scrim').addEventListener('click',closeLogs)
+}
+function renderReposOnly(input){
+  // 保持过滤输入的光标：只重画仓库页，再复位焦点。
+  const caret=input.selectionStart
+  renderCurrent()
+  const next=$('#repoFilter')
+  if(next){next.focus();next.setSelectionRange(caret,caret)}
+}
+async function pickRepoOption(resolutionId,value){
+  try{
+    const data=await callCode({resolutionId,optionValue:value,taskId:state.taskId})
+    const json=data.json
+    if(json.taskId) state.taskId=json.taskId
+    if(json.status==='need_branch'){state.branchCard=json;state.repoCard=null;renderCurrent()}
+    else if(json.status==='ready'){setTarget(json);renderCurrent()}
+    else if(json.status==='need_repo'){state.repoCard=json;renderCurrent()}
+    else{state.branchError=new Error(json.why||json.message||json.next||statusOf(json.status).label);renderCurrent()}
+  }catch(error){state.branchError=error;renderCurrent()}
+}
+async function init(){
+  loadSession()
+  bind()
+  updateShell()
+  renderCurrent()
+  try{await refreshState()}catch(error){toast(`状态没有读到：${error.message}`,true)}
+  await loadRepos().catch(()=>{})
+  await loadDsh()
+  renderCurrent()
+}
+init()
+</script>
+</body>
+</html>
