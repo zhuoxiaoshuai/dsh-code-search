@@ -1,43 +1,99 @@
 {
   "name": "dsh-code-search",
-  "version": "0.7.14",
+  "version": "0.9.3",
+  "license": "Apache-2.0",
   "type": "module",
   "main": "lib/index.js",
   "description": "Code search tools for DSH",
   "exports": {
-    ".": "./lib/index.js"
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json"
   },
+  "icon": "./assets/icon.svg",
   "files": [
+    "LICENSE",
+    "NOTICE",
     "lib/index.js",
     "lib/index.js.map",
+    "lib/client.js",
+    "lib/client.js.map",
     "cordis.patch.yml",
-    "README.md"
+    "README.md",
+    "AGENTS.md",
+    "docs",
+    "locale",
+    "assets/icon.svg"
   ],
   "engines": {
-    "node": ">=18.17"
+    "node": ">=22.23.2",
+    "dsh": ">=0.2.2-rc.2 <0.3.0 || >=0.3.0-0 <0.4.0"
   },
   "dsh": {
     "manifestVersion": 1,
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ],
+      "external": []
     }
+  },
+  "pluginKit": {
+    "pluginId": "dsh-code-search",
+    "tabId": "console",
+    "kind": "custom",
+    "checks": "base",
+    "entry": {
+      "host": "src/index.ts",
+      "client": "src/client/index.tsx"
+    },
+    "pages": [
+      {
+        "id": "console",
+        "kind": "console",
+        "seatKey": "console"
+      }
+    ]
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "~3.20.0-alpha.1"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.2.0-alpha.1",
-    "@deepseek-ai/dsh-tools": "*"
+    "@deepseek-ai/dsh-tools": ">=0.2.3-alpha.2 <0.3.0 || >=0.3.0-0 <0.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.2.0-alpha.1",
-    "@deepseek-ai/dsh-tools": "0.2.3-alpha.2",
+    "@deepseek-ai/cordis": "^4.2.0",
+    "@deepseek-ai/dsh-agent": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-error": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-llm": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-scope": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-session": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-system-prompt": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-tools": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-user-approval": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-util-values": "^0.3.0-rc.1",
     "@types/node": "^24.0.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "dsh-plugin-kit": "file:vendor/dsh-plugin-kit-0.3.2.tgz",
     "esbuild": "^0.25.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^5.9.0"
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "node scripts/build.mjs && node scripts/build-client.mjs",
+    "build:client": "node scripts/build-client.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test test/*.test.mjs",
     "check": "npm run typecheck && npm test && npm run build",
@@ -48,6 +104,7 @@
     "pack:tgz": "npm pack",
     "pack:check": "node --experimental-strip-types --test test/package.check.mjs",
     "perf:guard": "node --experimental-strip-types --no-warnings perf/guard.mjs",
+    "smoke:host": "node --experimental-strip-types --no-warnings scripts/sdk-smoke.mjs",
     "pack:prune": "node scripts/prune-packs.mjs"
   }
 }
