@@ -112,7 +112,8 @@ export interface CodeResult {
   tlsVerify?: 'verify' | 'insecure'
   /** 每次 code_server 都会真的向节点发一次 /repos：true 才算连得上，false 时 why 说明原因。 */
   reachable?: boolean
-  probe?: {path?: string; ms?: number; repos?: number}
+  /** status 是这次校验本身的失败分类：unavailable=传输层打不通，error=节点有响应但请求失败。 */
+  probe?: {path?: string; ms?: number; repos?: number; status?: string}
   saved?: boolean
   pluginVersion?: string
   stats?: unknown

@@ -621,7 +621,7 @@ export function CodeSearchPage({conversationId, tabId}: PluginPageContext) {
             <div style={title}>服务端地址</div>
             {serverResult ? (
               <div style={{display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap'}}>
-                <StatusPill status={serverResult.status ?? (serverResult.reachable === false ? 'unavailable' : 'ok')} />
+                <StatusPill status={serverResult.status ?? serverResult.probe?.status ?? (serverResult.reachable === false ? 'unavailable' : 'ok')} />
                 <span style={{...pre, padding: 0, border: 0, background: 'transparent', fontSize: 12}}>{serverResult.nodeUrl || '（未配置）'}</span>
                 {serverResult.source ? <span style={label}>来源：{serverResult.source}</span> : null}
                 {tlsText(serverResult.tlsVerify) ? <span style={label}>TLS：{tlsText(serverResult.tlsVerify)}</span> : null}
@@ -631,9 +631,11 @@ export function CodeSearchPage({conversationId, tabId}: PluginPageContext) {
               <div style={label}>
                 {serverResult.reachable === true
                   ? `连通性：可达 · /repos ${serverResult.probe?.ms ?? '?'} ms · 返回 ${serverResult.probe?.repos ?? 0} 个仓库`
-                  : serverResult.nodeUrl
-                    ? `连通性：不可达 · ${serverResult.why ?? serverResult.reason ?? '节点没有给出原因'}`
-                    : '连通性：未测试，还没有配置节点地址。'}
+                  : !serverResult.nodeUrl
+                    ? '连通性：未测试，还没有配置节点地址。'
+                    : serverResult.probe?.status === 'error'
+                      ? `连通性：节点有响应，但请求失败 · ${serverResult.why ?? '节点没有给出原因'}`
+                      : `连通性：不可达 · ${serverResult.why ?? serverResult.reason ?? '节点没有给出原因'}`}
               </div>
             ) : null}
             <div style={{display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2}}>
