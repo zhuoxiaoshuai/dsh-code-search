@@ -96,6 +96,8 @@
 按 path 直读、节点 offset/大窗口、跨仓检索、会话互斥锁、抽公共 plugin-kit、presentCall/toolview 扩展、指标导出、跨进程文件锁。
 这些方向都需要同时改节点契约或宿主契约，不属于"只改本插件功能与工程"的范围。
 
+工作集接缝不算此类：它已收口到 `dsh-plugin-kit/host`（devDependency，随宿主产物打包，不进运行时依赖），本仓只保留声明内容。
+
 ## 11. 客户端页面（0.8.0）
 
 - 页面入口 `src/client/index.tsx` 只做 `registerSidebarPage`；具体界面在 `CodeSearchPage.tsx`，状态归并、调用日志、请求作用域分放在 `state/` 与 `components/`。不要把页面逻辑塞回 host 入口。

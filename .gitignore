@@ -5,6 +5,7 @@ artifacts/
 .screenshots/
 *.tsbuildinfo
 *.tgz
+!vendor/*.tgz
 *.tar
 
 !/vendor/dsh-plugin-kit-0.3.2.tgz

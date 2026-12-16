@@ -85,7 +85,7 @@
     "@types/node": "^24.0.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "dsh-plugin-kit": "file:vendor/dsh-plugin-kit-0.3.2.tgz",
+    "dsh-plugin-kit": "file:vendor/dsh-plugin-kit-0.4.0.tgz",
     "esbuild": "^0.25.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
