@@ -12,7 +12,6 @@ import {CATALOG_LIMIT, CATALOG_TTL_MS} from '../src/catalog-cache.ts'
 import {
   blockingRetryTimeoutMs, blockingSearchTimeoutMs, blockingSyncTimeoutMs, searchTimeoutMs, syncTimeoutMs, toolTimeoutMs,
 } from '../src/core.ts'
-import {LOCAL_GIT_CACHE_TTL_MS} from '../src/local-git.ts'
 import {readBranchPage, readRepoCandidates, readRepoEntries, readRepoList} from '../src/protocol.ts'
 import {EXECUTION_BUDGET_MS, MIN_REQUEST_MS, TOOL_BUDGET_RESERVE_MS} from '../src/budget.ts'
 
@@ -69,10 +68,6 @@ test('one execution budget covers every request of one call', () => {
 test('catalog cache keeps a short TTL and a fixed cap', () => {
   assert.equal(CATALOG_TTL_MS, 60_000)
   assert.equal(CATALOG_LIMIT, 64)
-})
-
-test('local git cache keeps the five-minute production TTL', () => {
-  assert.equal(LOCAL_GIT_CACHE_TTL_MS, 300_000)
 })
 
 test('gateway fallback is limited to unconfigured nodes and transport failures', () => {

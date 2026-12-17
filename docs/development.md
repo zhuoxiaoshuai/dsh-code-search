@@ -31,7 +31,7 @@
 | `code-tool.ts` / `search-flow.ts` / `open-flow.ts` | 工具入口、检索链路、打开链路 |
 | `diagnostics.ts` / `error-payload.ts` / `status.ts` | 失败分类、对外回包投影、状态词单一来源 |
 | `limits.ts` / `ttl-map.ts` | 所有 TTL、容量、字符预算与四个 store 的共用实现 |
-| `alias.ts` / `branch-name.ts` / `local-git.ts` | 别名表、分支名归一、本地 `.git` 探测 |
+| `alias.ts` / `branch-name.ts` | 别名表、分支名归一 |
 | `workset-field.ts` | 工作集「项目与分支」动态树：`/repos` + 逐仓库 `/branches`，按 `lastUpdated` 标注是否已下载到节点 |
 | `tool-bridge.ts` | 页面工具桥：`POST /plugins/code-search/tool`，只允许三个工具名，`auth: 'required'` + 体积上限 |
 | `src/client/` | 侧栏页（原生 React slot）：状态归并在 `state/`，界面在 `components/`，样式 token 在 `styles.ts` |
@@ -48,9 +48,9 @@ npm run verify
 `verify` 依次执行五步，任何一步失败都算不通过：
 
 1. `tsc --noEmit` 类型检查
-2. 全量测试（当前 248 个）
+2. 全量测试（当前 239 个）
 3. `scripts/build.mjs` + `scripts/build-client.mjs` 生成 `lib/index.js` 与 `lib/client.js`
-4. `perf/guard.mjs`：5 次取中位数，预算为基线 3 倍；覆盖仓库排序、分支排序、冷启动、热查询、本地 git 缓存命中
+4. `perf/guard.mjs`：5 次取中位数，预算为基线 3 倍；覆盖仓库排序、分支排序、冷启动、热查询
 5. `test/package.check.mjs`：tarball 只含 `lib/index.js(.map)`、`lib/client.js(.map)`、`cordis.patch.yml`、`package.json`、`README.md`、`AGENTS.md`、`LICENSE`、`NOTICE` 与 `docs/`；host bundle 里不得出现 client/connection 痕迹，README 的相对链接必须能在包内解析
 
 单跑某一项用 `npm run typecheck`、`npm test`、`npm run build`、`npm run perf:guard`、`npm run pack:check`。

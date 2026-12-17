@@ -38,7 +38,6 @@ export class Resolver {
 
   async resolve(
     args: Record<string, unknown>,
-    localGit?: import('./local-git.ts').LocalGitSource,
     signal?: AbortSignal,
   ): Promise<Record<string, unknown>> {
     throwIfAborted(signal)
@@ -58,7 +57,7 @@ export class Resolver {
     const intent = text(args.intent)?.trim()
     if (!intent) argError('repo', '仓库名或口语，例如 nl_onilon；继续定位请传 resolutionId', args.intent)
     if (intent.length > MAX_INTENT_LENGTH) argError('repo', `不超过 ${MAX_INTENT_LENGTH} 个字符`, intent)
-    return startStage(this.stages, intent, text(args.branchName)?.trim() || undefined, localGit, signal)
+    return startStage(this.stages, intent, text(args.branchName)?.trim() || undefined, signal)
   }
 
   /** 调用方没给仓库名时，直接列出已配置仓库，交给用户确认。 */

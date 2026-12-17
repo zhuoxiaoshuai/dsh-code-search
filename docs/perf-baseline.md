@@ -7,14 +7,18 @@
 
 | 场景 | 请求次数 | 耗时 |
 |---|---|---|
-| `code({repo})` 精确命中 → 确认仓库 → 确认分支 → 检索 | 3（`/repos`、`/branches`、`/search`） | 30–45 ms（不含本地 git） |
+| `code({repo})` 精确命中 → 确认仓库 → 确认分支 → 检索 | 3（`/repos`、`/branches`、`/search`） | 30–45 ms |
 | 分支未索引（`INDEX_PENDING`） | 3（`/search`、后台 `/sync`、下次 `/search`） | 首次 2 ms 返回 `indexing`；`/sync` 不再占住调用 |
 | 仓库 keyword 零命中 | 2（keyword + 全量 `/repos`） | 冷启动 2 个 RTT；同参数第二次 0 请求 |
 | `code({ref})` 打开 100 行 | 1（`/open`） | — |
 
 Node ≥19 默认 `keepAlive: true`，整条交互复用 1 条 TCP 连接，无握手放大。
 
-## 2. 本地 git 探测（已优化）
+## 2. 本地 git 探测（0.9.11 已移除，以下为历史基线）
+
+0.9.11 起 `/branches` 的远端全量分支是唯一候选来源：本地 `.git/refs/heads` 只含已 fetch 的分支，
+拿它做捷径会把远端未下载分支挡在候选外，因此 `local-git.ts` 与本地分支捷径一并删除。
+以下数据仅作历史记录。
 
 | 场景 | 改动前 | 改动后 |
 |---|---|---|
@@ -78,10 +82,9 @@ Node ≥19 默认 `keepAlive: true`，整条交互复用 1 条 TCP 连接，无�
 | `rankBranches(1000)` | 20 ms | 4.0 ms |
 | 冷启动 3 次工具调用（进程内假节点） | 25 ms | 2.2 ms |
 | 热路径查询（已缓存 target） | 10 ms | 2.5 ms |
-| 本地 git 缓存命中读取 | 3 ms | <0.1 ms |
 
 ## 6. 复现方式
 
 - 探针脚本：仓库内 `perf/guard.mjs` 是可重跑的守卫；端到端/缓存探针未入库，复跑时用 `node --experimental-strip-types` 直接导入 `src/*.ts`，假节点按 README 的 `/repos`、`/branches`、`/search`、`/open`、`/sync` 契约实现。
-- 计时边界：单次 `CodeTool.execute` 的 wall time；本地 git 为 `readLocalGit` 的 promise 完成时间。
+- 计时边界：单次 `CodeTool.execute` 的 wall time。
 - 注意：以上为合成数据与本机 IO，不代表真实 Zoekt 节点或大仓库表现。

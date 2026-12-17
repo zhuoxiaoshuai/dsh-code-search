@@ -291,52 +291,49 @@ test('stable option values replace index guessing', async () => {
   )
 })
 
-test('an alias hit never probes the local checkout', async () => {
-  let probes = 0
-  const {resolver} = setup([{name: 'pay', repoId: ids.pay, gitUrl: payUrl, branch: 'refs/heads/master'}])
-  const result = await resolver.resolve({intent: 'pay'}, async () => {
-    probes += 1
-    return {gitUrl: payUrl, branch: 'master', branches: ['master']}
+test('a branch that exists only on the remote is offered and can be selected', async () => {
+  // 回归：分支候选只来自节点 /branches；不能读本地检出的 refs/heads（只含已下载分支）。
+  const remoteBranches = [
+    {name: 'refs/heads/master', lastUpdated: '1700000000 +0000'},
+    {name: 'refs/heads/feature/remote-only'},
+    {name: 'refs/heads/release/2.0'},
+  ]
+  const resolver = new Resolver(async (path, input) => {
+    if (path === '/repos') return {repositories: [{repoId: ids.pay, gitUrl: payUrl, name: 'pay-center'}]}
+    if (path === '/branches') {
+      const matched = input.keyword ? remoteBranches.filter(item => item.name.includes(input.keyword)) : remoteBranches
+      return {branches: matched, total: matched.length, page: 1, pageSize: 100, hasMore: false}
+    }
+    throw new DiagnosticError(diagnostic('INVALID_REQUEST', 'INVALID_REQUEST', 'node'))
   })
-  assert.equal(probes, 0, 'an alias already names the target; spawning three git processes would be pure waste')
-  assert.equal(result.status, 'need_branch')
+  const first = await resolver.resolve({intent: 'pay-center'})
+  assert.equal(first.status, 'need_repo')
+  const second = await resolver.resolve({resolutionId: first.resolutionId, optionValue: first.ask.options[0].value})
+  assert.equal(second.status, 'need_branch')
+  assert.deepEqual(second.ask.options.map(item => item.label), ['master', 'feature/remote-only', 'release/2.0'])
+  const third = await resolver.resolve({resolutionId: second.resolutionId, branchName: 'feature/remote-only'})
+  assert.equal(third.status, 'ready')
+  assert.equal(third.branch, 'feature/remote-only')
 })
 
-test('a lazy local source is probed once the aliases miss', async () => {
-  let probes = 0
-  const {resolver} = setup()
-  const result = await resolver.resolve({intent: 'pay centr', branchName: 'release'}, async () => {
-    probes += 1
-    return {gitUrl: 'git@git.example:team/pay-center.git', branch: 'master', branches: ['master', 'release/1.0']}
+test('a remote-only branch hint is confirmed from the node branch list', async () => {
+  const resolver = new Resolver(async (path, input) => {
+    if (path === '/repos') return {repositories: [{repoId: ids.pay, gitUrl: payUrl, name: 'pay-center'}]}
+    if (path === '/branches') {
+      const names = ['master', 'feature/remote-only']
+      const matched = input.keyword ? names.filter(name => name.includes(input.keyword)) : names
+      return {branches: matched.map(name => ({name: `refs/heads/${name}`})), total: matched.length}
+    }
+    throw new DiagnosticError(diagnostic('INVALID_REQUEST', 'INVALID_REQUEST', 'node'))
   })
-  assert.equal(probes, 1)
-  assert.equal(result.status, 'need_branch')
-  assert.equal(result.ask.options[0].label, 'release/1.0')
-})
-
-test('a local git checkout confirms the inferred repository and branch', async () => {
-  const {resolver} = setup()
-  const local = {
-    gitUrl: 'git@git.example:team/pay-center.git',
-    branch: 'master',
-    branches: ['master', 'release/1.0'],
-  }
-  const result = await resolver.resolve({intent: 'pay centr', branchName: 'release'}, local)
-  assert.equal(result.status, 'need_branch')
-  assert.equal(result.ask.options[0].label, 'release/1.0')
-  assert.match(result.ask.question, /pay-center/)
-  const done = await resolver.resolve({resolutionId: result.resolutionId, optionValue: result.ask.options[0].value})
-  assert.equal(done.status, 'ready')
-  assert.equal(done.branch, 'release/1.0')
-})
-
-test('a local repository that does not match falls back to the remote flow', async () => {
-  const {resolver, calls} = setup()
-  const local = {gitUrl: 'git@git.example:team/other.git', branch: 'main', branches: ['main']}
-  const result = await resolver.resolve({intent: 'pay-center'}, local)
-  assert.equal(result.status, 'need_repo')
-  assert.equal(result.ask.options[0].label, 'pay-center')
-  assert.ok(calls() >= 1)
+  const first = await resolver.resolve({intent: 'pay-center', branchName: 'remote-only'})
+  assert.equal(first.status, 'need_repo')
+  const second = await resolver.resolve({resolutionId: first.resolutionId, optionValue: first.ask.options[0].value})
+  assert.equal(second.status, 'need_branch')
+  assert.deepEqual(second.ask.options.map(item => item.label), ['feature/remote-only'])
+  const third = await resolver.resolve({resolutionId: second.resolutionId, optionValue: second.ask.options[0].value})
+  assert.equal(third.status, 'ready')
+  assert.equal(third.branch, 'feature/remote-only')
 })
 
 test('a corrupt alias file does not block repository lookup', async () => {

@@ -160,6 +160,9 @@ test('npm package is closed, source-mapped, loadable, and ships one client page'
     assert.equal(clientMap.version, 3)
     assert.ok(clientMap.sources.some(source => source.endsWith('src/client/index.tsx')))
     assert.ok(clientMap.sourcesContent?.some(source => source.includes('请求值') || source.includes('最近一次调用')))
+    // 页面只放右侧栏页签：关掉 kit 默认注册到 conversation.input.left 的入口按钮。
+    const clientEntry = clientMap.sourcesContent?.find(source => source.includes('registerSidebarPage('))
+    assert.ok(clientEntry?.includes('entry: false'), 'client entry must disable the conversation input button')
 
     symlinkSync(join(root, 'node_modules'), join(packageRoot, 'node_modules'), 'junction')
     const plugin = await import(pathToFileURL(join(packageRoot, 'lib/index.js')).href)

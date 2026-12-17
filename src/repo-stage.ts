@@ -1,14 +1,16 @@
 /**
- * 仓库阶段：别名命中、本地仓库、远程模糊查询、全量兜底与原话入口。
+ * 仓库阶段：别名命中、远程模糊查询、全量兜底与原话入口。
+ *
+ * 分支候选只来自节点 `/branches`（ls-remote 全量远端分支）；不读本地检出的
+ * `refs/heads`，否则本地没 fetch 过的远端分支不会出现在候选里。
  */
-import { aliasRepo, rankAliases, rankBranches, rankRepos, repoDisplayName, shortBranch, suggestBranches } from './resolve.ts'
-import type { RankedRepo, RepoBranch, Resolution } from './resolve.ts'
-import { sameRepo, type LocalGit, type LocalGitSource } from './local-git.ts'
+import { aliasRepo, rankAliases, rankRepos, repoDisplayName, suggestBranches } from './resolve.ts'
+import type { RankedRepo, Resolution } from './resolve.ts'
 import { aliasHit, branchByName, branchFromText } from './branch-stage.ts'
 import { aliasBranchCard, setBranchStage } from './branch-card.ts'
 import { suggestPage } from './branch-page.ts'
 import {
-  argError, BRANCH_PAGE_DEFAULT, branchTokens, invalidResolve, localCheckoutOf, notFound, repoAsk, repoEntryToRanked,
+  argError, branchTokens, invalidResolve, notFound, repoAsk, repoEntryToRanked,
   repoOptions, repoPageSizeOf, selectionIndex, stripCodeNoise, toRankedBranch,
 } from './server-api.ts'
 import type { BranchPageInfo } from './server-api.ts'
@@ -18,7 +20,6 @@ export async function start(
   stages: Stages,
   intent: string,
   branchHint?: string,
-  localGit?: LocalGitSource,
   signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   const hits = rankAliases(intent, stages.listAliases())
@@ -27,13 +28,6 @@ export async function start(
     const candidates = hits.map(hit => aliasRepo(hit))
     const created = stages.resolutions.create({stage: 'repo', intent, repoCandidates: candidates, branchCandidates: [], branchHint})
     return repoAsk(created.id, candidates, `别名匹配到 ${candidates.length} 个目标，请确认仓库：`)
-  }
-  // 本地仓库名匹配时先用本地分支定位，省掉一次远程分支查询；失败继续走远程。
-  // 惰性来源必须等别名都落空后再取：别名命中时探测本地 git 纯属白付三条进程。
-  const local = await localCheckoutOf(localGit, signal)
-  if (local) {
-    const hit = await localHit(stages, intent, branchHint, local, signal)
-    if (hit) return hit
   }
   // 整句带空格时不发模糊查询，直接全量拉取再本地排序，避免服务端把整句当关键字解析。
   const remote = /\s/.test(intent) ? undefined : await stages.catalog.repos(intent, signal)
@@ -86,58 +80,6 @@ export async function resolveText(stages: Stages, raw: string, signal?: AbortSig
     return repoAsk(created.id, candidates, `原话可能对应 ${ranked.length} 个仓库，请确认最匹配的一个：`)
   }
   return branchFromText(stages, text, top, signal)
-}
-
-/** 本地仓库名匹配时先用本地分支定位；匹配不到或没有本地分支就返回 undefined，继续走远程。 */
-async function localHit(
-  stages: Stages,
-  intent: string,
-  branchHint: string | undefined,
-  local: LocalGit,
-  signal?: AbortSignal,
-): Promise<Record<string, unknown> | undefined> {
-  const localEntry = {repoId: 'local', gitUrl: local.gitUrl, branches: []}
-  if (!rankRepos(intent, [localEntry]).length) return undefined
-  const remote = await stages.catalog.repos(repoDisplayName(local.gitUrl), signal)
-  const entry = remote?.find(repo => sameRepo(repo.gitUrl, local.gitUrl))
-  if (!entry) return undefined
-  const pool: RepoBranch[] = local.branches.map(branch => ({name: `refs/heads/${branch}`}))
-  const repo: RankedRepo = {
-    ...entry,
-    displayName: repoDisplayName(entry.gitUrl),
-    branches: pool,
-    score: 1000,
-    matchedBy: '本地仓库',
-  }
-  if (branchHint) {
-    const matched = rankBranches(branchHint, pool)
-    if (matched.length) {
-      const question = matched.length === 1
-        ? `确认使用本地仓库 ${repo.displayName}、分支 ${shortBranch(matched[0].name)}？`
-        : `本地仓库 ${repo.displayName} 匹配到 ${matched.length} 个分支，请确认：`
-      return localBranchCard(stages, intent, repo, matched, question, branchHint)
-    }
-    return undefined
-  }
-  const suggested = suggestBranches(pool)
-  if (!suggested.length) return undefined
-  return localBranchCard(stages, intent, repo, suggested, '已匹配本地仓库，请选择或输入分支名：', branchHint)
-}
-
-function localBranchCard(
-  stages: Stages,
-  intent: string,
-  repo: RankedRepo,
-  ranked: ReturnType<typeof suggestBranches>,
-  question: string,
-  branchHint?: string,
-): Record<string, unknown> {
-  const display = ranked.slice(0, BRANCH_PAGE_DEFAULT)
-  const total = repo.branches.length
-  return setBranchStage(stages, {
-    intent, repo, candidates: display, hint: branchHint, total, question,
-    page: {total, page: 1, pageSize: BRANCH_PAGE_DEFAULT, hasMore: total > display.length},
-  })
 }
 
 /** need_repo 阶段翻页：名称完全匹配不上时，把全部仓库分页给用户，先定位仓库。 */

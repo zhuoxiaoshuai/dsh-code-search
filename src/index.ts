@@ -5,7 +5,6 @@ import { SearchNode, searchTimeoutMs, syncTimeoutMs, toolTimeoutMs } from './cor
 import { ExecutionBudget, withBudget, budgetedTimeout } from './budget.ts'
 import { clearNodeAddress, loadNodeAddress, saveNodeAddress } from './node-address.ts'
 import { dispatchAlias } from './alias.ts'
-import { LocalGitCache } from './local-git.ts'
 import { CatalogCache } from './catalog-cache.ts'
 import { Resolver } from './resolver.ts'
 import { CodeTool, CODE_DESCRIPTION, CODE_PARAMETERS } from './code-tool.ts'
@@ -38,11 +37,6 @@ type NodeSource = 'saved' | 'config' | 'none'
 const PROBE_PATH = '/repos'
 const PROBE_KEYWORD = 'dsh-code-search'
 const PROBE_TIMEOUT_MS = 5_000
-
-/** 会话工作目录只用于本地 git 加速；拿不到就不走本地分支。 */
-function cwdOf(execution: ToolRunContext): string | undefined {
-  return execution.agent?.session.header.cwd
-}
 
 /** 会话编号用于复用已确认目标和暂存的搜索词。 */
 function sessionKeyOf(execution: ToolRunContext): string | undefined {
@@ -189,8 +183,6 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
     undefined,
     catalog,
   )
-  // 一个插件实例一份缓存：同一会话目录的分支信息在 TTL 内复用，避免每次 code 调用重付 git 进程。
-  const localGitCache = new LocalGitCache()
   const metrics = new Metrics()
   const codeTool = new CodeTool(
     resolver,
@@ -237,13 +229,11 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
         })
       }
       try {
-        const cwd = cwdOf(execution)
         // 一次调用内可能串行发起多次节点请求（keyword + 全量兜底），预算必须按调用共享。
         return await withBudget(new ExecutionBudget(), () => codeTool.execute(args, {
           sessionKey: sessionKeyOf(execution) || 'default',
           signal: execution.signal,
           ...(taskId ? {taskId} : {}),
-          ...(cwd ? {localGit: (signal?: AbortSignal) => localGitCache.read(cwd, signal)} : {}),
         }))
       } catch (e) {
         // codeTool 内部已计数；这里只兜住它之外抛出的异常（例如取消信号透传）。

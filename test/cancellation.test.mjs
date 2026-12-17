@@ -109,7 +109,7 @@ test('Resolver never treats caller cancellation as a recoverable node error', as
   const controller = new AbortController()
   controller.abort()
   await assert.rejects(
-    resolver.resolve({intent: 'pay'}, undefined, controller.signal),
+    resolver.resolve({intent: 'pay'}, controller.signal),
     error => error instanceof DiagnosticError && error.diagnostic.reason === 'ABORTED',
   )
 })

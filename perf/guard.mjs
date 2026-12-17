@@ -2,15 +2,11 @@
  * 性能回归守卫：只测「本机 CPU 微基准 + 进程内端到端」，不打真实节点。
  *
  * 阈值取基线中位数的 3 倍（下限见 BUDGETS），目的不是压榨数字，而是拦住
- * 数量级回退（例如又把本地 git 改成每次 eagerly 探测、或在热路径里加同步 IO）。
+ * 数量级回退（例如在热路径里加同步 IO）。
  * 超出即退出码 1，npm run verify 会拦住发版。
  */
-import {mkdtempSync, rmSync} from 'node:fs'
-import {tmpdir} from 'node:os'
-import {join} from 'node:path'
 import {performance} from 'node:perf_hooks'
 import {rankBranches, rankRepos} from '../src/resolve.ts'
-import {LocalGitCache} from '../src/local-git.ts'
 import {CodeTool} from '../src/code-tool.ts'
 import {Resolver} from '../src/resolver.ts'
 
@@ -55,16 +51,6 @@ const budgets = [
   }},
 ]
 
-const dir = mkdtempSync(join(tmpdir(), 'code-search-guard-'))
-const cache = new LocalGitCache()
-await cache.read(dir, undefined)
-budgets.push({
-  name: 'local git cached read',
-  budgetMs: 3,
-  runs: 9,
-  fn: () => cache.read(dir, undefined),
-})
-
 const results = []
 for (const item of budgets) {
   const samples = []
@@ -77,8 +63,6 @@ for (const item of budgets) {
   const median = samples[Math.floor(samples.length / 2)]
   results.push({name: item.name, median: Number(median.toFixed(2)), budgetMs: item.budgetMs, pass: median <= item.budgetMs})
 }
-
-rmSync(dir, {recursive: true, force: true})
 
 const failed = results.filter(item => !item.pass)
 for (const item of results) {

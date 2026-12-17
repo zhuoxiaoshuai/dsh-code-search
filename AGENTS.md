@@ -1,6 +1,6 @@
 # AGENTS.md — dsh-code-search 开发约定
 
-本插件（dsh-code-search，当前 0.9.9）是 **host + client 的 DSH 插件**：宿主注册三个工具
+本插件（dsh-code-search，当前 0.9.11）是 **host + client 的 DSH 插件**：宿主注册三个工具
 （`code` / `code_server` / `code_alias`），客户端提供 DSH 侧栏「代码检索」页。页面所有业务动作都通过
 `POST /plugins/code-search/tool` 调用已注册工具，不另建业务 API、不打包 React。
 目标基线：**dsh >= 0.2.2-rc.2 < 0.3.0 || >= 0.3.0-0 < 0.4.0，node >= 22.23.2**（`engines.node` / `engines.dsh` 是唯一来源，
@@ -68,7 +68,7 @@
 - 计数只记状态与失败原因（`Metrics`），不落检索内容；原因键有 40 个上限。`code_server stats:true` 是唯一出口，不引入指标库或导出。缓存命中率只有一处来源（`catalog.stats()`），不要在 `Metrics` 里再记一份。
 - 日志分层：`SearchNode.call` 只抛不报，失败只留一条 `request-finished` INFO 遥测（含 `failed` / `reason` / `durationMs`）；是否需要 WARN 由决定外露的一层判断——`code` 通过 `CodeTool` 的 `onFailure` 上报一次（带 causes），`code_server` 由 `safeError` 上报一次。被 `catalog` 折叠成回退的正常兼容失败（老节点缺 `keyword`）不得产生 WARN。
 - 别名文件逐条容错：读路径跳过非法/重名条目并回 `skipped`，查询好条目照常可用；写路径（保存、替换、删除）在 `skipped > 0` 时拒绝落盘，避免顺手删掉没读懂的行。
-- 本地 git 探测（`readGitMetadata`）直读 `.git` 的 HEAD / `[remote "origin"]` / `refs/heads` / `packed-refs`（worktree 走 `commondir`），任何布局不认识都必须回退三条 `git` 进程并返回 `undefined`，不得自己拼地址；它只做名称加速，失败永远不影响主流程。缓存 TTL 5 分钟（`LOCAL_GIT_CACHE_TTL_MS`），旧值最坏让加速失效。
+- 分支候选只来自节点 `/branches`（节点用 `ls-remote --heads` 读远端全量分支，`lastUpdated` 只标注是否已下载）。不得再读本地检出 `.git/refs/heads` 作为候选来源：本地只有已 fetch 的分支，会把远端未下载分支挡在候选外（0.9.11 已移除 `local-git.ts` 捷径）。
 
 ## 8. 验证与发版
 
@@ -100,7 +100,7 @@
 
 ## 11. 客户端页面（0.8.0）
 
-- 页面入口 `src/client/index.tsx` 只做 `registerSidebarPage`；具体界面在 `CodeSearchPage.tsx`，状态归并、调用日志、请求作用域分放在 `state/` 与 `components/`。不要把页面逻辑塞回 host 入口。
+- 页面入口 `src/client/index.tsx` 只做 `registerSidebarPage`；具体界面在 `CodeSearchPage.tsx`，状态归并、调用日志、请求作用域分放在 `state/` 与 `components/`。不要把页面逻辑塞回 host 入口。`registerSidebarPage` 必须带 `entry: false`：只在右侧栏挂页签，不在聊天输入框下方再注册入口按钮（宿主 kit 默认会往 `conversation.input.left` 塞一个同名按钮）。
 - `src/tool-bridge.ts` 是唯一桥：直接 `ctx.webServer.register`（不要回退到 kit 的 `registerJsonRoute`，桌面 `dsh-app://` 请求会 500）、`auth: 'required'`、64KB 请求体、2MB 响应体、30 秒读体超时；只允许三个工具名。
 - 页面必须让用户看到每次调用的「请求值」和「返回值」；验收页按顺序执行真实工具并保留每步 request/response。页面通过不代表插件通过，仍以 `npm test`、`npm run pack:check` 和真实 DSH 会话为准。
 - 节点地址可读可改：读 `code_server {}` 不需要审批，但会真的发一次 `/repos` 校验连通性（页面据此显示「可达 / 不可达 + 原因 + 往返耗时」）；保存/清除分别传 `nodeUrl` / `reset:true`。页面桥的调用没有对话回合，宿主审批无处路由，所以页面自己二次确认：必须带 `confirmed: true` 才落盘，拒绝或缺确认时保持原值。页面不得静默写入、不得在读页面时顺带写 `node.json`。

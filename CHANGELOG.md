@@ -2,6 +2,28 @@
 
 本文件从 0.5.68 起记录；0.5.0–0.5.31 没有可追溯的代码历史，对应构建产物已在 0.7.1 清理。
 
+## 0.9.11 — 2026-12-16
+
+修分支候选只列本地已下载分支：`code({repo})` 命中本地检出时直接拿 `.git/refs/heads` 当分支候选，
+远端还没 fetch 过的分支不会出现在确认卡片里。
+
+### 修复
+- 分支候选统一来自节点 `POST /branches`（节点用 `ls-remote --heads` 读远端全量分支，`lastUpdated` 只标注是否已下载）；删除 `repo-stage.ts` 的 `localHit` 捷径，不再读本地检出 `refs/heads`。
+- 随之移除 `src/local-git.ts`、`LocalGitCache` 与 `code({repo})` 的本地探测装配（`index.ts` / `code-tool.ts` / `resolver.ts`）；它原先唯一的用途就是这条本地分支捷径，且会让候选不完整。
+- `docs/perf-baseline.md` 的本地 git 探测章节与 `perf/guard.mjs` 的本地缓存基准标记为历史/移除。
+
+### 测试
+- `test/resolver.test.mjs` 新增 2 条回归：远端独有分支（未下载）会出现在候选并可被选中；带远端独有分支线索时按 `/branches` 结果出确认卡。
+- 删除 `test/local-git*.test.mjs` 与 `contracts.test.mjs` 的本地 git TTL 断言；全量 239 项测试通过。
+
+## 0.9.10 — 2026-12-16
+
+侧栏页只保留右侧栏页签，不再在聊天输入框下方重复占一个入口按钮。
+
+### 变更
+- `registerSidebarPage` 传 `entry: false`，去掉宿主自动注册的 `conversation.input.left` 按钮；右侧栏的「代码检索」页签与图标保持不变。
+- `package.check` 增加断言：client 源码必须带 `entry: false`，避免以后误加回输入框入口。
+
 ## 0.9.9 — 2026-12-16
 
 修正页面把「节点有响应但请求失败」一律标成「节点不可达」的问题。

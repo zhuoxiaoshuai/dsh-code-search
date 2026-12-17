@@ -22,5 +22,7 @@ export function apply(ctx: unknown): void {
     icon: PageIcon,
     page: CodeSearchPage,
     order: 40,
+    // 只在右侧栏挂页签，不在聊天输入框左侧再放一个同名入口按钮。
+    entry: false,
   })
 }

@@ -14,6 +14,6 @@ export {
 } from './args.ts'
 export type { AskOption, BranchPageInfo, BranchPageMeta } from './args.ts'
 export {
-  branchOptions, localCheckoutOf, repoEntryToRanked, repoOptions, toRankedBranch, toRepoBranch,
+  branchOptions, repoEntryToRanked, repoOptions, toRankedBranch, toRepoBranch,
 } from './cards.ts'
 export { branchAsk, branchTokens, notFound, repoAsk, stripCodeNoise } from './phrases.ts'

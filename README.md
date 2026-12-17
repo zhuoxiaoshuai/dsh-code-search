@@ -5,24 +5,24 @@ confirms the target with the user, then searches code through a Zoekt node and o
 files at pinned commits. Built for agents that must not guess a repo, a branch, a path
 or a commit hash.
 
-![version](https://img.shields.io/badge/version-0.9.9-blue)
+![version](https://img.shields.io/badge/version-0.9.11-blue)
 ![node](https://img.shields.io/badge/node-%3E%3D22.23.2-339933)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6)
 ![build](https://img.shields.io/badge/bundle-esbuild-FFCF00)
 ![search](https://img.shields.io/badge/index-Zoekt-00ADD8)
-![tests](https://img.shields.io/badge/tests-253%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-239%20passing-brightgreen)
 ![DSH](https://img.shields.io/badge/DSH-0.3.x%20host%2Bclient-5B5BD6)
 
 ## Feature highlights
 
 | Capability | What you get | Where it lives |
 |---|---|---|
-| Target resolution with confirmation | Repository and branch are ranked from aliases, the local checkout, or the node's repo list. Inferred targets always come back as a card; a branch skips the card only when it is already visible on it. | `repo-stage.ts`, `branch-stage.ts`, `branch-card.ts`, ADR-0005 |
+| Target resolution with confirmation | Repository and branch are ranked from aliases or the node's repo list. Branch candidates always come from the node's `/branches` (all remote branches, including ones not downloaded to the mirror yet). Inferred targets always come back as a card; a branch skips the card only when it is already visible on it. | `repo-stage.ts`, `branch-stage.ts`, `branch-card.ts`, ADR-0005 |
 | Commit-pinned evidence | Every hit carries a full 40- or 64-character commit. An open is rejected as `unknown` when content is empty, the commit differs, or the echoed line window falls outside the request. | `open-flow.ts`, `protocol.ts` |
 | Context budget | 20 hits per search; 400 characters per line; 12,000 per open; 24,000 per three-ref batch. `contentChars` / `contentTruncated` report what was clipped. | `limits.ts`, `open-flow.ts`, `test/result-budget.test.mjs` |
 | Per-call execution budget | One `code` call shares 120 seconds of node time inside the host's 130-second tool budget; an exhausted budget is a retryable `BUDGET_EXHAUSTED` instead of a host `aborted`. | `budget.ts`, `core.ts`, ADR-0004 |
 | Task isolation | State is bucketed by `taskId`; a ref opened under a different task carries `sourceTaskId`; only explicit sources move the session pointer. | `code-tool.ts`, ADR-0002 |
-| Fast local checkout probe | Reads `HEAD`, `[remote "origin"]`, refs and `packed-refs` straight from `.git` (worktrees follow `commondir`): 5.5 ms median against 366.7 ms for three git processes, cached for 5 minutes. | `local-git.ts`, `docs/perf-baseline.md` |
+| Full remote branch list | `/branches` runs `ls-remote --heads` on the node, so remote-only branches appear beside downloaded ones; `lastUpdated` only marks branches already mirrored. The plugin never derives candidates from a local checkout's `refs/heads`. | `branch-stage.ts`, `branch-page.ts`, `test/resolver.test.mjs` |
 | Alias book with tolerance | Bad rows are skipped and counted; reads still work; writes refuse to overwrite a file that holds unreadable rows. | `alias.ts` |
 | Async indexing with failure memory | `INDEX_PENDING` returns `indexing` + `syncStarted` immediately; `/sync` runs in the background (180 s cap, one job per branch). A failed job is remembered for 60 s so the next search reports `error` instead of silently retrying. | `search-flow.ts` |
 | Safe node handling | Address changes need approval — host approval for model calls, an in-page confirmation for the sidebar page; self-signed TLS is accepted by default with one startup warning; local JSON is written atomically. | `index.ts`, `core.ts`, `atomic-file.ts` |
@@ -41,7 +41,7 @@ or a commit hash.
 - **Runtime deps:** only `@deepseek-ai/schemastery`; `@deepseek-ai/cordis`,
   `@deepseek-ai/dsh-tools`, `react` and `react-dom` are peer dependencies. React is
   provided by DSH's module table and is not bundled into the plugin.
-- **Tests:** Node's built-in test runner, 253 tests, plus a host+client tarball check
+- **Tests:** Node's built-in test runner, 239 tests, plus a host+client tarball check
   and a perf guard (median of five runs, budget = 3× baseline).
 - **Node contract:** `POST /repos`, `POST /branches`, `POST /search`, `POST /open`
   (≤300 lines), `POST /sync` — the plugin never extends it, and older nodes without
@@ -58,8 +58,8 @@ Module map, release flow and the Node baseline live in
 1. Clone the repository and run `npm install`. The vendored plugin kit
    (`vendor/dsh-plugin-kit-0.3.2.tgz`) is tracked in git, so a clean checkout installs
    without extra steps.
-2. `npm run verify` — typecheck, 253 tests, bundle, perf guard, tarball check.
-3. `npm run pack:tgz` produces `dsh-code-search-0.9.9.tgz` in the repository root.
+2. `npm run verify` — typecheck, 239 tests, bundle, perf guard, tarball check.
+3. `npm run pack:tgz` produces `dsh-code-search-0.9.11.tgz` in the repository root.
 4. Install that tarball into your DSH profile with the profile's plugin install flow.
    Do not edit `lib/` inside the installed copy. The profile must resolve React 19 from
    the DSH host; the plugin does not ship it.
