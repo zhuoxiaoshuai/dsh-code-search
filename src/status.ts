@@ -43,10 +43,6 @@ export const TRANSPORT_REASONS = new Set([
   'INVALID_RESPONSE', 'ZOEKT_UNAVAILABLE', 'DEPENDENCY_UNAVAILABLE',
 ])
 
-export function isTransportReason(reason: string): boolean {
-  return TRANSPORT_REASONS.has(reason)
-}
-
 /** 传输失败或根本没配节点时，才允许把用户导向备用代码网关。 */
 export function allowsGatewayFallback(reason: string): boolean {
   return reason === 'NOT_CONFIGURED' || TRANSPORT_REASONS.has(reason)

@@ -35,16 +35,6 @@ export function targetFromResult(result: CodeResult, previous: TargetState): Tar
   }
 }
 
-export function candidateFromResult(result: CodeResult, fallback: TargetState): CandidateState | null {
-  if (result.status !== 'need_repo' && result.status !== 'need_branch') return null
-  return {
-    status: result.status,
-    resolutionId: result.resolutionId ?? fallback.resolutionId ?? '',
-    ask: result.ask ?? {},
-    taskId: result.taskId ?? fallback.taskId,
-  }
-}
-
 export function firstOption(options: CandidateOption[]): CandidateOption | undefined {
   return options.find(option => option.recommended) ?? options[0]
 }
