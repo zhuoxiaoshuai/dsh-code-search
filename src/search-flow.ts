@@ -8,6 +8,7 @@ import { blockingRetryTimeoutMs, blockingSearchTimeoutMs, blockingSyncTimeoutMs,
 import { DiagnosticError, throwIfAborted } from './diagnostics.ts'
 import { PAGE_SIZE, INDEX_RETRY_MS, PREVIEW_LIMIT } from './limits.ts'
 import { orderMatches } from './matches.ts'
+import { zeroHitHints } from './query-hint.ts'
 import type { ResultRecord, ResultStore } from './result-store.ts'
 import { type SearchHit, type SearchPageStore } from './search-page.ts'
 import { generatedTaskId } from './task-id.ts'
@@ -138,6 +139,7 @@ export class SearchFlow {
       : undefined
     const matches = this.toMatches(record, hits, taskId)
     const truncated = ordered.length > SEARCH_LIMIT || data.truncated === true
+    const hints = matches.length ? [] : zeroHitHints(query)
     return {
       status: 'ready',
       query,
@@ -152,7 +154,9 @@ export class SearchFlow {
           : data.truncated === true
             ? '节点窗口已截断，用更精确 query 收窄；看上下文传 ref。'
             : '看上下文传 ref；换条件重新传 query。')
-        : '没有命中，换关键词或搜索式后重试。',
+        : hints.length
+          ? `没有命中。可试：${hints.map((hint, index) => `${index + 1}) ${hint}`).join('；')}。`
+          : '没有命中，换关键词或搜索式后重试。',
     }
   }
 

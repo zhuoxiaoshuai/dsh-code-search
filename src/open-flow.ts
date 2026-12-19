@@ -30,10 +30,26 @@ function clipLine(line: string): {text: string; clipped: boolean} {
 }
 
 /**
+ * 裁剪结果同时记下实际交付的首/末行偏移：续读引用必须从「真正展示到的行」往后/往前接，
+ * 被省略的区间不能跳过去，也不能重复读。
+ */
+type ClippedContent = {
+  content: string
+  truncated: boolean
+  /** 字符预算是否真的省略了行（只裁单行不算漏行）。 */
+  omitted: boolean
+  lineCount: number
+  /** 实际展示的首行偏移（0 起）。 */
+  firstOffset: number
+  /** 实际展示的末行偏移（0 起）；没有展示任何行时为 -1。 */
+  lastOffset: number
+}
+
+/**
  * 内容体积裁剪：默认保留窗口开头；命中行落在预算之外时改为保留命中行附近的尾部，
  * 保证「读到的上下文里一定有那一行」。行数限制仍由节点 300 行兜底，这里只管字符。
  */
-function clipContent(content: string, matchedOffset: number): {content: string; truncated: boolean} {
+function clipContent(content: string, matchedOffset: number): ClippedContent {
   let lineClipped = false
   const lines = content.split('\n').map(line => {
     const clipped = clipLine(line)
@@ -41,7 +57,12 @@ function clipContent(content: string, matchedOffset: number): {content: string; 
     return clipped.text
   })
   const text = lines.join('\n')
-  if (text.length <= OPEN_CONTENT_CHARS) return {content: text, truncated: lineClipped}
+  if (text.length <= OPEN_CONTENT_CHARS) {
+    return {
+      content: text, truncated: lineClipped, omitted: false,
+      lineCount: lines.length, firstOffset: 0, lastOffset: lines.length - 1,
+    }
+  }
   const budget = OPEN_CONTENT_CHARS - CLIP_MARK.length - 2
   const matchedIndex = Math.min(Math.max(0, matchedOffset), Math.max(0, lines.length - 1))
 
@@ -54,7 +75,10 @@ function clipContent(content: string, matchedOffset: number): {content: string; 
     headLines += 1
   }
   if (matchedIndex < headLines) {
-    return {content: `${head}\n${CLIP_MARK}`, truncated: true}
+    return {
+      content: `${head}\n${CLIP_MARK}`, truncated: true, omitted: true,
+      lineCount: lines.length, firstOffset: 0, lastOffset: headLines - 1,
+    }
   }
   let tail = ''
   let tailStart = matchedIndex
@@ -64,7 +88,10 @@ function clipContent(content: string, matchedOffset: number): {content: string; 
     tail = candidate
     tailStart = index
   }
-  return {content: `…（前 ${tailStart} 行已省略）\n${tail}\n${CLIP_MARK}`, truncated: true}
+  return {
+    content: `…（前 ${tailStart} 行已省略）\n${tail}\n${CLIP_MARK}`, truncated: true, omitted: true,
+    lineCount: lines.length, firstOffset: tailStart, lastOffset: matchedIndex,
+  }
 }
 
 /** 批量总预算：剩余空间不足时只留标记，不把最后一条悄悄截成半句话。 */
@@ -152,19 +179,67 @@ export class OpenFlow {
   }
 
   /**
-   * 打开一个引用：请求窗口由 before/after 决定。
+   * 续读引用自带固定窗口（忽略 before/after）；命中引用仍按 line±before/after 计算，
+   * 跨度由 windowOf 限在 300 行内。
+   */
+  private windowOfEntry(entry: ResultRecord, span: Span): {startLine: number; endLine: number} {
+    if (entry.span) {
+      const startLine = Math.max(1, entry.span.startLine)
+      const endLine = Math.min(Math.max(startLine, entry.span.endLine), startLine + OPEN_MAX_LINES - 1)
+      return {startLine, endLine}
+    }
+    const startLine = Math.max(1, entry.line - span.before)
+    return {startLine, endLine: startLine + span.before + span.after}
+  }
+
+  /**
+   * 按「实际交付到的行」发放相邻窗口的续读引用：
+   * - 向上：只要首行之前还有行（openedStart 之前，或字符裁剪省略了头部）就有 prev；
+   * - 向下：只有确定后面还有内容（字符预算省略了行，或节点回 truncated）才发 next，不猜文件末尾。
+   */
+  private moreOf(entry: ResultRecord, openedStart: number, clipped: ClippedContent, nodeTruncated: boolean): {next?: string; prev?: string} {
+    const base: ResultRecord = {
+      repoId: entry.repoId, gitUrl: entry.gitUrl, branch: entry.branch,
+      commit: entry.commit, path: entry.path, line: entry.line, taskId: entry.taskId,
+    }
+    const firstDelivered = openedStart + clipped.firstOffset
+    const lastDelivered = openedStart + clipped.lastOffset
+    const more: {next?: string; prev?: string} = {}
+    if (clipped.omitted || nodeTruncated) {
+      const startLine = lastDelivered + 1
+      more.next = this.results.putWindow(base, {startLine, endLine: startLine + OPEN_MAX_LINES - 1})
+    }
+    if (firstDelivered > 1) {
+      const endLine = firstDelivered - 1
+      more.prev = this.results.putWindow(base, {startLine: Math.max(1, endLine - OPEN_MAX_LINES + 1), endLine})
+    }
+    return more
+  }
+
+  /**
+   * 打开一个引用：命中引用按 before/after 决定窗口，续读引用使用令牌自带窗口。
    * 内容非空、commit 与请求一致是必校验项；节点回显行号窗口时，回显窗口还要落在请求窗口内。
    * 任一不符就返回 unknown，绝不把可疑内容当固定版本证据；完全不回显的按请求窗口接受（兼容老节点）。
    */
   async openOne(ref: string, entry: ResultRecord, taskId: string, span: Span, signal?: AbortSignal): Promise<Record<string, unknown>> {
-    const startLine = Math.max(1, entry.line - span.before)
-    const endLine = startLine + span.before + span.after
+    const {startLine, endLine} = this.windowOfEntry(entry, span)
     const data = await this.callNode('/open', {
       repoId: entry.repoId, gitUrl: entry.gitUrl, branch: entry.branch,
       commit: entry.commit, path: entry.path, startLine, endLine,
     }, undefined, signal)
     const source = entry.taskId === taskId ? {} : {sourceTaskId: entry.taskId}
     if (typeof data.content !== 'string' || data.content.length === 0) {
+      if (entry.span) {
+        return {
+          status: 'unknown',
+          ref,
+          path: entry.path,
+          commit: entry.commit,
+          ...source,
+          why: '续读窗口没有内容，可能已到文件末尾。',
+          next: '不要继续续读；沿用已读内容，或重新检索取新的 ref。',
+        }
+      }
       return {
         status: 'unknown',
         ref,
@@ -204,6 +279,8 @@ export class OpenFlow {
     const openedStart = hasEchoWindow ? echoedStart : startLine
     const openedEnd = hasEchoWindow ? echoedEnd : endLine
     const clipped = clipContent(data.content, entry.line - openedStart)
+    const more = this.moreOf(entry, openedStart, clipped, data.truncated === true)
+    const hint = moreHint(more)
     return {
       status: 'ok',
       ref,
@@ -216,6 +293,15 @@ export class OpenFlow {
       content: clipped.content,
       contentChars: clipped.content.length,
       ...(clipped.truncated ? {contentTruncated: true} : {}),
+      ...(hint ? {more, next: hint} : {}),
     }
   }
+}
+
+/** 续读提示：只说明还有哪个方向的令牌，不再重复窗口规则。 */
+function moreHint(more: {next?: string; prev?: string}): string | undefined {
+  if (more.next && more.prev) return '续读再传 code({ref})：more.next 往后，more.prev 往前，同一 commit。'
+  if (more.next) return '续读再传 code({ref: more.next})，同一 commit。'
+  if (more.prev) return '续读再传 code({ref: more.prev})，同一 commit。'
+  return undefined
 }

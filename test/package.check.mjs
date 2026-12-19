@@ -71,6 +71,7 @@ test('npm package is closed, source-mapped, loadable, and ships one client page'
       'docs/adr/0004-execution-budget.md',
       'docs/adr/0005-branch-trust-boundary.md',
       'docs/adr/0006-page-node-change-confirmation.md',
+      'docs/adr/0007-open-continuation.md',
       'docs/development.md',
       'docs/perf-baseline.md',
       'lib/client.js',

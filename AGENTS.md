@@ -1,6 +1,6 @@
 # AGENTS.md — dsh-code-search 开发约定
 
-本插件（dsh-code-search，当前 0.9.11）是 **host + client 的 DSH 插件**：宿主注册三个工具
+本插件（dsh-code-search，当前 0.9.26）是 **host + client 的 DSH 插件**：宿主注册三个工具
 （`code` / `code_server` / `code_alias`），客户端提供 DSH 侧栏「代码检索」页。页面所有业务动作都通过
 `POST /plugins/code-search/tool` 调用已注册工具，不另建业务 API、不打包 React。
 目标基线：**dsh >= 0.2.2-rc.2 < 0.3.0 || >= 0.3.0-0 < 0.4.0，node >= 22.23.2**（`engines.node` / `engines.dsh` 是唯一来源，
@@ -32,6 +32,7 @@
 - `commit` 必须是完整 Git 哈希（40 或 64 位十六进制）；短哈希、`HEAD`、`unknown` 一律丢弃并计入 `skipped`。
 - `path` 非空白；`line` 是安全正整数。命中全部无效时回 `unknown`，**不能**当作"没有命中"或 `ready`。
 - `/open` 的结果必须校验「内容非空」与「`commit` 与请求一致」；节点回显 `startLine`/`endLine` 时，回显窗口还必须落在请求窗口内。任一不符都回 `unknown`，绝不把可疑内容当固定版本证据。老节点完全不回显行号窗口时按请求窗口接受（`test/code-tool.test.mjs` 有断言），这是兼容取舍，不要改成漏校验。
+- 续读引用（`more.next` / `more.prev`）沿用命中记录的 commit/path（`ResultRecord.span` 固定窗口），打开时忽略合法的 `before`/`after`，但同样校验内容非空、commit 一致与回显窗口在请求窗口内；窗口必须从**实际交付到的行**接续（字符裁剪的 head/tail 两种省略都要算），节点没有 `truncated === true` 且未省略行时不得发猜测性的 `next`。续读窗口空内容回 `unknown`（可能是文件末尾），不放宽证据不变量。见 ADR-0007。
 - `ref` 形如 `f_[0-9a-f]{8}`，`resolutionId` 形如 `r_[0-9a-f]{12}`，`cursor` 形如 `q_[0-9a-f]{8}`，`taskId` 形如 `task-YYYYMMDD-8hex`。引用过期回 `expired` 并指向下一步，不要静默换一个。
 - 任何把"行号/路径/commit 由模型回传"的方案都不要引入：证据必须由插件自己记住。
 
@@ -39,7 +40,8 @@
 
 - 检索窗口最多 20 条。超出时插件在**自己的缓存里**做不可变切片，页令牌自带 offset 快照：读取只派生下一页，不推进共享游标，并发读同一令牌必须得到同样结果。**不要**为此给节点新增 offset/cursor 契约。
 - 回包大小是契约：检索窗口 ≤20 条；`/open` 单行 400 字符、单次内容 12,000 字符、3 ref 批量 24,000 字符；仓库卡片描述 80 字符、标题 48 字符。所有上限放 `limits.ts`，`test/result-budget.test.mjs` 守着，新增文案不要另写魔法数。
-- 页令牌 TTL 10 分钟、上限 50 个；`ticket` 2 小时、`ref` 30 分钟、待确认卡片 10 分钟。TTL 与容量统一在 `src/limits.ts`，四个 store 共用 `src/ttl-map.ts` 一份实现（读取即前移、满则淘汰最久未用），不要再写新的 Map+TTL 循环。待确认卡片走 `TtlMap` 的两个可选能力：`put` 指定到期时间、`replace` 原地换值不续期、`get({touch:false})` 不前移。唯一例外是 `CatalogCache`——它需要合并并发未命中（pending 共享），保留自建实现，只用于 `/repos`、`/branches`。
+- 页令牌 TTL 10 分钟、上限 50 个；`ticket` 2 小时、`ref` 30 分钟、待确认卡片 10 分钟。TTL 与容量统一在 `src/limits.ts`，四个 store 共用 `src/ttl-map.ts` 一份实现（读取即前移、满则淘汰最久未用），不要再写新的 Map+TTL 循环。待确认卡片走 `TtlMap` 的两个可选能力：`put` 指定到期时间、`replace` 原地换值不续期、`get({touch:false})` 不前移。唯一例外是 `CatalogCache`——它需要合并并发未命中（pending 共享），保留自建实现，只用于 `/repos`、`/branches`。续读引用也放在 `ResultStore` 里（`span` 字段），不另建 store。
+- 零命中时的改写建议由 `src/query-hint.ts` 纯函数生成（条数上限 `ZERO_HIT_HINT_MAX` 在 `limits.ts`），只在 `search-flow.ts` 拼进 `next`；不要为此新增 `code` 参数或状态词。
 - 目标确认按 `taskId` 分键：显式 `taskId` → `ref` 归属 → 待确认卡片归属 → 会话最近确认的目标 → 新编号。显式给新仓库/新短语必定新开任务。回答某张卡片必须沿用**发起它的任务**，否则新任务确认后会把旧任务的票覆盖掉（2026-12-05 修过）。
 - 换目标只清本任务 ticket；`pending`（暂存的 query）按 `resolutionId` 索引，不要顺手清掉别的任务。
 

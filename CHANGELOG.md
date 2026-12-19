@@ -2,6 +2,23 @@
 
 本文件从 0.5.68 起记录；0.5.0–0.5.31 没有可追溯的代码历史，对应构建产物已在 0.7.1 清理。
 
+## 0.9.26 — 2026-12-18
+
+调查闭环增强：单文件续读 + 零命中搜索式引导。节点契约、`code` 参数封闭集（14 个）与 13 个状态词均未改。
+
+### 新增
+- **单文件续读**：`code({ref})` 成功回包新增 `more: {next?, prev?}`，值是同形 `f_` 续读引用，直接 `code({ref})` 打开同一 commit/path 的相邻窗口（≤300 行/窗口，沿用 12,000 字符裁剪与批量 24,000 字符预算）。窗口从实际交付到的行接续（含字符裁剪的 head/tail 两种省略），不重不漏；向上在首行之前有内容时发 `prev`，向下只在字符裁剪省略了行或节点 `truncated === true` 时发 `next`，老节点无 `truncated` 不猜文件末尾。
+- 续读引用记录在 `ResultStore` 里（`ResultRecord.span`，复用 30 分钟 TTL / 500 条上限），沿用原命中的 repoId / gitUrl / branch / commit / path / line / taskId；打开续读引用忽略合法的 `before` / `after`（非法值仍 `invalid`）；空续读窗口回 `unknown` 并提示可能已到文件末尾，不放宽证据不变量。见 ADR-0007。
+- **零命中引导**：新增 `src/query-hint.ts` 纯函数，0 命中时按查询式形态在 `next` 里给出 ≤3 条具体改写（去 `sym:`、去 `file:` / `-file:`、`case:yes` → `case:no`、去正则元字符、缩到单个标识符），条数上限 `ZERO_HIT_HINT_MAX` 在 `limits.ts`。
+
+### 测试
+- 新增 `test/open-continuation.test.mjs`（8 条）：前后续读不重不漏并回到第 1 行、字符裁剪 head/tail 两种接续、老节点不猜 next、续读忽略 before/after、空续读窗口、并发读与 task 归属、批量 refs 混用。
+- 新增 `test/query-hint.test.mjs`（4 条）：限定符 / 正则 / 多词 / 兜底与 0 命中集成 next。
+- 全量 251 项测试通过。
+
+### 文档
+- 新增 `docs/adr/0007-open-continuation.md`；README / AGENTS / docs/development 同步；包清单加入新 ADR。
+
 ## 0.9.11 — 2026-12-16
 
 修分支候选只列本地已下载分支：`code({repo})` 命中本地检出时直接拿 `.git/refs/heads` 当分支候选，

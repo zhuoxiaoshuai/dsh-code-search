@@ -59,6 +59,9 @@ export interface CodeMatch {
 export interface CodeMore {
   cursor?: string
   remaining?: number
+  /** /open 续读引用：同 commit/path 的相邻窗口，传 code({ref}) 续读。 */
+  next?: string
+  prev?: string
 }
 
 export interface CodeAliasRow {

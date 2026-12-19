@@ -13,7 +13,7 @@
 | `test/` | Node 内置 test runner，`*.test.mjs` 全部参与 `npm test` |
 | `perf/guard.mjs` | 性能守卫，`npm run perf:guard` |
 | `scripts/` | 构建、Node 目标推导、打包产物清理 |
-| `docs/adr/` | 架构决策记录（0001–0005） |
+| `docs/adr/` | 架构决策记录（0001–0007） |
 | `docs/perf-baseline.md` | 性能基线与实测记录 |
 | `cordis.patch.yml` | 宿主插件清单，随包发布 |
 
@@ -28,7 +28,8 @@
 | `repo-stage.ts` / `branch-stage.ts` / `branch-page.ts` / `branch-card.ts` | 定位状态机，单向依赖 |
 | `resolve.ts` / `rank.ts` / `resolution-store.ts` | 兼容门面、模糊排序、待确认候选存储 |
 | `server-api.ts` / `cards.ts` / `args.ts` / `phrases.ts` | 兼容门面、卡片构造、参数分页、回包文案 |
-| `code-tool.ts` / `search-flow.ts` / `open-flow.ts` | 工具入口、检索链路、打开链路 |
+| `code-tool.ts` / `search-flow.ts` / `open-flow.ts` | 工具入口、检索链路、打开链路（含续读窗口引用） |
+| `query-hint.ts` | 零命中时的查询式改写建议（纯函数，条数上限在 `limits.ts`） |
 | `diagnostics.ts` / `error-payload.ts` / `status.ts` | 失败分类、对外回包投影、状态词单一来源 |
 | `limits.ts` / `ttl-map.ts` | 所有 TTL、容量、字符预算与四个 store 的共用实现 |
 | `alias.ts` / `branch-name.ts` | 别名表、分支名归一 |
@@ -48,7 +49,7 @@ npm run verify
 `verify` 依次执行五步，任何一步失败都算不通过：
 
 1. `tsc --noEmit` 类型检查
-2. 全量测试（当前 239 个）
+2. 全量测试（当前 251 个）
 3. `scripts/build.mjs` + `scripts/build-client.mjs` 生成 `lib/index.js` 与 `lib/client.js`
 4. `perf/guard.mjs`：5 次取中位数，预算为基线 3 倍；覆盖仓库排序、分支排序、冷启动、热查询
 5. `test/package.check.mjs`：tarball 只含 `lib/index.js(.map)`、`lib/client.js(.map)`、`cordis.patch.yml`、`package.json`、`README.md`、`AGENTS.md`、`LICENSE`、`NOTICE` 与 `docs/`；host bundle 里不得出现 client/connection 痕迹，README 的相对链接必须能在包内解析
@@ -128,5 +129,7 @@ smoke:host        PASS locates, searches, pages, opens a window, batches opens, 
 - [0003 异步索引](adr/0003-async-indexing.md)
 - [0004 执行级预算](adr/0004-execution-budget.md)
 - [0005 分支信任边界](adr/0005-branch-trust-boundary.md)
+- [0006 页面改节点确认](adr/0006-page-node-change-confirmation.md)
+- [0007 单文件续读](adr/0007-open-continuation.md)
 
 性能数据与对比记录在 [perf-baseline.md](perf-baseline.md)。

@@ -5,12 +5,12 @@ confirms the target with the user, then searches code through a Zoekt node and o
 files at pinned commits. Built for agents that must not guess a repo, a branch, a path
 or a commit hash.
 
-![version](https://img.shields.io/badge/version-0.9.11-blue)
+![version](https://img.shields.io/badge/version-0.9.26-blue)
 ![node](https://img.shields.io/badge/node-%3E%3D22.23.2-339933)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6)
 ![build](https://img.shields.io/badge/bundle-esbuild-FFCF00)
 ![search](https://img.shields.io/badge/index-Zoekt-00ADD8)
-![tests](https://img.shields.io/badge/tests-239%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-251%20passing-brightgreen)
 ![DSH](https://img.shields.io/badge/DSH-0.3.x%20host%2Bclient-5B5BD6)
 
 ## Feature highlights
@@ -20,6 +20,8 @@ or a commit hash.
 | Target resolution with confirmation | Repository and branch are ranked from aliases or the node's repo list. Branch candidates always come from the node's `/branches` (all remote branches, including ones not downloaded to the mirror yet). Inferred targets always come back as a card; a branch skips the card only when it is already visible on it. | `repo-stage.ts`, `branch-stage.ts`, `branch-card.ts`, ADR-0005 |
 | Commit-pinned evidence | Every hit carries a full 40- or 64-character commit. An open is rejected as `unknown` when content is empty, the commit differs, or the echoed line window falls outside the request. | `open-flow.ts`, `protocol.ts` |
 | Context budget | 20 hits per search; 400 characters per line; 12,000 per open; 24,000 per three-ref batch. `contentChars` / `contentTruncated` report what was clipped. | `limits.ts`, `open-flow.ts`, `test/result-budget.test.mjs` |
+| File continuation | An open returns `more.next` / `more.prev` refs (same `f_` shape) for the adjacent window of the same commit and path. The next window starts at the first undelivered line, so clipped or truncated windows continue without gaps or repeats; no new `code` parameter and no path direct read. | `open-flow.ts`, `result-store.ts`, ADR-0007 |
+| Zero-hit guidance | A search with no hits turns the query shape into up to three concrete rewrites in `next` (drop `sym:` / `file:` qualifiers, `case:yes` → `case:no`, drop regex metacharacters, narrow to one identifier). | `query-hint.ts`, `limits.ts` |
 | Per-call execution budget | One `code` call shares 120 seconds of node time inside the host's 130-second tool budget; an exhausted budget is a retryable `BUDGET_EXHAUSTED` instead of a host `aborted`. | `budget.ts`, `core.ts`, ADR-0004 |
 | Task isolation | State is bucketed by `taskId`; a ref opened under a different task carries `sourceTaskId`; only explicit sources move the session pointer. | `code-tool.ts`, ADR-0002 |
 | Full remote branch list | `/branches` runs `ls-remote --heads` on the node, so remote-only branches appear beside downloaded ones; `lastUpdated` only marks branches already mirrored. The plugin never derives candidates from a local checkout's `refs/heads`. | `branch-stage.ts`, `branch-page.ts`, `test/resolver.test.mjs` |
@@ -41,7 +43,7 @@ or a commit hash.
 - **Runtime deps:** only `@deepseek-ai/schemastery`; `@deepseek-ai/cordis`,
   `@deepseek-ai/dsh-tools`, `react` and `react-dom` are peer dependencies. React is
   provided by DSH's module table and is not bundled into the plugin.
-- **Tests:** Node's built-in test runner, 239 tests, plus a host+client tarball check
+- **Tests:** Node's built-in test runner, 251 tests, plus a host+client tarball check
   and a perf guard (median of five runs, budget = 3× baseline).
 - **Node contract:** `POST /repos`, `POST /branches`, `POST /search`, `POST /open`
   (≤300 lines), `POST /sync` — the plugin never extends it, and older nodes without
@@ -58,8 +60,8 @@ Module map, release flow and the Node baseline live in
 1. Clone the repository and run `npm install`. The vendored plugin kit
    (`vendor/dsh-plugin-kit-0.3.2.tgz`) is tracked in git, so a clean checkout installs
    without extra steps.
-2. `npm run verify` — typecheck, 239 tests, bundle, perf guard, tarball check.
-3. `npm run pack:tgz` produces `dsh-code-search-0.9.11.tgz` in the repository root.
+2. `npm run verify` — typecheck, 251 tests, bundle, perf guard, tarball check.
+3. `npm run pack:tgz` produces `dsh-code-search-0.9.26.tgz` in the repository root.
 4. Install that tarball into your DSH profile with the profile's plugin install flow.
    Do not edit `lib/` inside the installed copy. The profile must resolve React 19 from
    the DSH host; the plugin does not ship it.
@@ -82,6 +84,7 @@ code({resolutionId: "r_…", optionValue: "repo:…"})      // branch card or re
 code({resolutionId: "r_…", optionValue: "branch:refs/heads/master"})
 code({query: "OrderService timeout"})                   // hits with refs
 code({ref: "f_…"})                                      // content at the pinned commit
+code({ref: "f_…"})                                      // more.next / more.prev: adjacent windows of the same file
 code({cursor: "q_…"})                                   // next page, no node call
 ```
 
@@ -92,7 +95,7 @@ investigation separate from another.
 
 | Tool | Use it for | Key inputs | Returns |
 |---|---|---|---|
-| `code` | Locate, search, page, open | `text`, `repo`, `branch`, `query`, `resolutionId`, `optionValue`, `page`, `pageSize`, `taskId`, `ref`, `refs`, `cursor`, `before`, `after` | Card (`need_repo` / `need_branch`), hits with `ref` + `commit`, or file content |
+| `code` | Locate, search, page, open | `text`, `repo`, `branch`, `query`, `resolutionId`, `optionValue`, `page`, `pageSize`, `taskId`, `ref`, `refs`, `cursor`, `before`, `after` | Card (`need_repo` / `need_branch`), hits with `ref` + `commit`, or file content plus `more.next` / `more.prev` continuation refs |
 | `code_alias` | Remember spoken names | `name`, `repoId`, `gitUrl`, `branch`, `replace`, `remove` | Stored alias, `conflict`, `found: false`, or `skipped` rows |
 | `code_server` | Inspect or change the node | `nodeUrl`, `reset`, `stats`, `confirmed` | Address with `source` and TLS mode, plus `reachable` / `probe` from a real `POST /repos` (latency, repo count, or the failure reason) |
 
@@ -149,8 +152,13 @@ plugin restart drops all of them. Re-run the search; do not replay the token.
 **`error` with `BUDGET_EXHAUSTED`** — the 120-second budget ran out. Retry once with a
 narrower request rather than firing several calls.
 
-**Nothing matches** — pass `text` as repository and branch words only, not a whole
-sentence. A miss falls back to the full repository list.
+**Nothing hits** — read the rewrite hints in `next` (for example drop a `sym:` or `file:`
+qualifier, or search one identifier at a time). An empty query falls back to "换关键词或搜索式后重试".
+
+**A file is longer than the open window** — pass `more.next` (or `more.prev`) back as
+`code({ref})`. Continuation refs stay on the same commit and path; valid `before`/`after`
+are ignored for them. If the `next` ref returns `unknown` with the tail message, the file
+has ended.
 
 ## Development
 
@@ -173,12 +181,18 @@ rules: [AGENTS.md](AGENTS.md).
   [plugin-side page tokens](docs/adr/0002-page-tokens-plugin-side.md),
   [async indexing](docs/adr/0003-async-indexing.md),
   [execution budget](docs/adr/0004-execution-budget.md),
-  [branch trust boundary](docs/adr/0005-branch-trust-boundary.md)
+  [branch trust boundary](docs/adr/0005-branch-trust-boundary.md),
+  [page node change confirmation](docs/adr/0006-page-node-change-confirmation.md),
+  [open continuation](docs/adr/0007-open-continuation.md)
 
 ## Known boundaries
 
 - **Session state is in memory.** Refs, cursors, tickets and pending cards do not survive
   a restart or a plugin reload; re-derive them from a fresh search.
+- **Continuation depends on the node's `truncated` flag.** Older nodes that neither echo
+  the line window nor return `truncated: true` only get `more.prev` (lines before the
+  window are known to exist); `more.next` is never guessed. Every open also mints up to
+  two `f_` tokens that share the 500-entry LRU and the 30-minute TTL with hit refs.
 - **TLS is not verified by default.** Self-signed nodes are accepted with one
   `insecure-transport` warning; set `tlsVerify: true` to enforce certificates. A
   non-loopback `http:` node additionally logs `plaintext-transport`. The default is a

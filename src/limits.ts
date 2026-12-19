@@ -51,3 +51,5 @@ export const REPO_PAGE_MAX = 50
 /** 卡片标题里的意图长度与参数长度上限。 */
 export const INTENT_LABEL_LIMIT = 40
 export const MAX_INTENT_LENGTH = 200
+/** 零命中时最多给几条改写建议，避免 next 变成查询语法教程。 */
+export const ZERO_HIT_HINT_MAX = 3
