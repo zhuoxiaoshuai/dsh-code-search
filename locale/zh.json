@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "代码检索",
-    "description": "在 DSH 内确认仓库与分支，通过 Zoekt 节点检索代码，并按固定 commit 打开文件。"
+    "title": "DSH 代码检索",
+    "description": "在 DSH 侧栏里确认仓库与分支，通过你自己的 Zoekt 节点检索代码，并按固定 commit 打开源码。"
   }
 }

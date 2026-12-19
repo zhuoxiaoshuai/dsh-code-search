@@ -111,7 +111,7 @@
 发版阻塞项收敛：安装链路、兼容声明与文档口径。节点契约、13 个状态词、预算分层与页面行为均未改。
 
 ### 修复
-- 删除 `dependencies` 里的自引用（`file:D:/dev-cache/…/dsh-code-search-0.8.0.tgz`）。源码从未 `import` 本包，它只会让干净机器安装失败，并把 `node_modules` 钉在 0.8.0 副本上。
+- 删除 `dependencies` 里的自引用（`file:<local cache>/…/dsh-code-search-0.8.0.tgz`）。源码从未 `import` 本包，它只会让干净机器安装失败，并把 `node_modules` 钉在 0.8.0 副本上。
 - `vendor/dsh-plugin-kit-0.3.2.tgz` 纳入版本库。`.gitignore` 里早有放行规则，但文件从未 `git add`，换机后 `npm install` 必失败。
 - `test/package.check.mjs` 补三类断言：`file:` 依赖必须存在且被 git 跟踪；tarball 清单必须含 `docs/`；README 相对链接必须在包内可达。原先「断言 `engines.dsh === undefined`」反转为「断言等于声明值」。
 - 启动日志补两条 WARN：地址来自配置（启动即生效、未经人工审批）、非环回地址使用明文 http。默认行为与 ADR-0001 不变。
@@ -223,7 +223,7 @@
 - 文档与行为对齐：`/open` 的「三重校验」措辞收窄为「内容与 commit 必校验，节点回显行号窗口时再校验窗口」，并新增一条测试钉住「节点完全不回显行号时按请求窗口接受」这一兼容取舍。
 
 ### 性能
-- 本地 git 探测改为直读 `.git`（`readGitMetadata`）：读 HEAD、`[remote "origin"]` 的 url、`refs/heads` 与 `packed-refs`，worktree 走 `commondir`；布局不认识（无 `.git`、无 origin、HEAD 读不出）一律回退原来的三条 `git` 进程并返回 `undefined`，绝不自己拼地址。真实仓库 `G:\ai\codex` 实测中位数 **5.5 ms**（三条并行 git 进程 366.7 ms），URL、当前分支、分支集合与 git 输出逐项一致。
+- 本地 git 探测改为直读 `.git`（`readGitMetadata`）：读 HEAD、`[remote "origin"]` 的 url、`refs/heads` 与 `packed-refs`，worktree 走 `commondir`；布局不认识（无 `.git`、无 origin、HEAD 读不出）一律回退原来的三条 `git` 进程并返回 `undefined`，绝不自己拼地址。真实仓库（一个本地克隆，origin + 1 个本地分支）实测中位数 **5.5 ms**（三条并行 git 进程 366.7 ms），URL、当前分支、分支集合与 git 输出逐项一致。
 - `LocalGitCache` TTL 30 s → 300 s：命中只是名称加速，旧值最坏让加速失效、失配仍回远程确认，因此更长 TTL 不改变目标正确性，只把「每 30 秒一次探测」降到「每 5 分钟一次」。
 
 ### 工程

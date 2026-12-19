@@ -7,7 +7,7 @@
 ## 启动
 
 ```powershell
-cd G:\ai\DSH\dsh-code-search
+cd <repo root>
 npm run build
 $env:CODE_SEARCH_NODE = 'http://127.0.0.1:6070'   # 你的 Zoekt/兼容节点地址
 node --experimental-strip-types --no-warnings ui/server.mjs

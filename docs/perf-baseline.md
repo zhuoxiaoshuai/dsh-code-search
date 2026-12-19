@@ -31,7 +31,7 @@ Node ≥19 默认 `keepAlive: true`，整条交互复用 1 条 TCP 连接，无�
 
 ### 0.7.2 直读 `.git`（`readGitMetadata`）
 
-同一台机器、真实仓库 `G:\ai\codex`（origin + 1 个本地分支），直读与三条 git 进程对比：
+同一台机器、真实仓库（克隆自远端，origin + 1 个本地分支），直读与三条 git 进程对比：
 
 | 项目 | 中位数 | 与 git 输出一致 |
 |---|---|---|
