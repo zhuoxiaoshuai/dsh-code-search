@@ -49,12 +49,14 @@ npm run verify
 `verify` 依次执行五步，任何一步失败都算不通过：
 
 1. `tsc --noEmit` 类型检查
-2. 全量测试（当前 251 个）
+2. 全量测试（当前 254 个）
 3. `scripts/build.mjs` + `scripts/build-client.mjs` 生成 `lib/index.js` 与 `lib/client.js`
 4. `perf/guard.mjs`：5 次取中位数，预算为基线 3 倍；覆盖仓库排序、分支排序、冷启动、热查询
 5. `test/package.check.mjs`：tarball 只含 `lib/index.js(.map)`、`lib/client.js(.map)`、`cordis.patch.yml`、`package.json`、`README.md`、`AGENTS.md`、`LICENSE`、`NOTICE` 与 `docs/`；host bundle 里不得出现 client/connection 痕迹，README 的相对链接必须能在包内解析
 
 单跑某一项用 `npm run typecheck`、`npm test`、`npm run build`、`npm run perf:guard`、`npm run pack:check`。
+
+CI（`.github/workflows/ci.yml`）在 push 到 `master` 与 PR 上执行 `npm ci` + `npm run verify`；Node 版本由 `node-version-file: package.json` 从 `engines.node` 读取。
 
 ## 打包与发版
 

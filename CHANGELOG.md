@@ -2,6 +2,16 @@
 
 本文件从 0.5.68 起记录；0.5.0–0.5.31 没有可追溯的代码历史，对应构建产物已在 0.7.1 清理。
 
+## 0.9.32 — 2026-12-21
+
+版本收口与工程门禁补齐；相对 0.9.26 无功能改动，节点契约、`code` 参数封闭集与 13 个状态词均未改。
+
+### 工程
+- 新增 `.github/workflows/ci.yml`：push 到 `master` 与 PR 触发 `npm ci` + `npm run verify`；Node 版本由 `node-version-file: package.json` 读取 `engines.node`，不在工作流里另写版本号。
+- 新增 `test/client-render.test.mjs`（3 条）：用 esbuild 现场转译 TSX 后以 `react-dom/server` 渲染 `CodeSearchPage` 首屏与 `StatusPill` / `Exchange` / `LogDrawer`，补客户端渲染层冒烟，不新增依赖。全量 254 项测试通过。
+- 文档：README 修正 vendor 的 plugin-kit 文件名（`0.4.0`），版本徽章、安装示例包名与测试数同步；AGENTS / docs/development 同步当前版本与测试数。
+- 版本：0.9.27–0.9.31 是本地试装时的空版本号提升，无对应改动；本版统一收口为 0.9.32，并重打安装包。
+
 ## 0.9.26 — 2026-12-18
 
 调查闭环增强：单文件续读 + 零命中搜索式引导。节点契约、`code` 参数封闭集（14 个）与 13 个状态词均未改。

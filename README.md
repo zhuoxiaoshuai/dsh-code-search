@@ -5,12 +5,12 @@ confirms the target with the user, then searches code through a Zoekt node and o
 files at pinned commits. Built for agents that must not guess a repo, a branch, a path
 or a commit hash.
 
-![version](https://img.shields.io/badge/version-0.9.26-blue)
+![version](https://img.shields.io/badge/version-0.9.32-blue)
 ![node](https://img.shields.io/badge/node-%3E%3D22.23.2-339933)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6)
 ![build](https://img.shields.io/badge/bundle-esbuild-FFCF00)
 ![search](https://img.shields.io/badge/index-Zoekt-00ADD8)
-![tests](https://img.shields.io/badge/tests-251%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-254%20passing-brightgreen)
 ![DSH](https://img.shields.io/badge/DSH-0.3.x%20host%2Bclient-5B5BD6)
 
 ## Feature highlights
@@ -43,7 +43,7 @@ or a commit hash.
 - **Runtime deps:** only `@deepseek-ai/schemastery`; `@deepseek-ai/cordis`,
   `@deepseek-ai/dsh-tools`, `react` and `react-dom` are peer dependencies. React is
   provided by DSH's module table and is not bundled into the plugin.
-- **Tests:** Node's built-in test runner, 251 tests, plus a host+client tarball check
+- **Tests:** Node's built-in test runner, 254 tests, plus a host+client tarball check
   and a perf guard (median of five runs, budget = 3× baseline).
 - **Node contract:** `POST /repos`, `POST /branches`, `POST /search`, `POST /open`
   (≤300 lines), `POST /sync` — the plugin never extends it, and older nodes without
@@ -58,10 +58,10 @@ Module map, release flow and the Node baseline live in
 ## Install
 
 1. Clone the repository and run `npm install`. The vendored plugin kit
-   (`vendor/dsh-plugin-kit-0.3.2.tgz`) is tracked in git, so a clean checkout installs
+   (`vendor/dsh-plugin-kit-0.4.0.tgz`) is tracked in git, so a clean checkout installs
    without extra steps.
-2. `npm run verify` — typecheck, 251 tests, bundle, perf guard, tarball check.
-3. `npm run pack:tgz` produces `dsh-code-search-0.9.26.tgz` in the repository root.
+2. `npm run verify` — typecheck, 254 tests, bundle, perf guard, tarball check.
+3. `npm run pack:tgz` produces `dsh-code-search-0.9.32.tgz` in the repository root.
 4. Install that tarball into your DSH profile with the profile's plugin install flow.
    Do not edit `lib/` inside the installed copy. The profile must resolve React 19 from
    the DSH host; the plugin does not ship it.

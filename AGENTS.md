@@ -1,6 +1,6 @@
 # AGENTS.md — dsh-code-search 开发约定
 
-本插件（dsh-code-search，当前 0.9.26）是 **host + client 的 DSH 插件**：宿主注册三个工具
+本插件（dsh-code-search，当前 0.9.32）是 **host + client 的 DSH 插件**：宿主注册三个工具
 （`code` / `code_server` / `code_alias`），客户端提供 DSH 侧栏「代码检索」页。页面所有业务动作都通过
 `POST /plugins/code-search/tool` 调用已注册工具，不另建业务 API、不打包 React。
 目标基线：**dsh >= 0.2.2-rc.2 < 0.3.0 || >= 0.3.0-0 < 0.4.0，node >= 22.23.2**（`engines.node` / `engines.dsh` 是唯一来源，
