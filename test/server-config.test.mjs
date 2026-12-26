@@ -35,6 +35,8 @@ function harness(config, verdict = 'allowed-once') {
       error: line => logs.push(line),
     },
     tools: {register(definition) { tools.set(definition.name, definition); return () => tools.delete(definition.name) }},
+    webServer: {register() { return () => {}}},
+    effect(callback) { return callback() },
     approval: {
       request(req) {
         approvals.push(req)

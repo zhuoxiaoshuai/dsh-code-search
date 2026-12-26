@@ -49,6 +49,8 @@ test('host apply without a saved or configured URL exposes an empty node and rea
     apply({
       logger:{info(){},warn(){},error(){}},
       tools:{register(definition){tools.set(definition.name,definition)}},
+      webServer:{register(){return ()=>{}}},
+      effect(callback){return callback()},
     },{})
     const status=JSON.parse(await tools.get('code_server').execute({}))
     assert.equal(status.nodeUrl,'')

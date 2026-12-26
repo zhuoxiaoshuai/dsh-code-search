@@ -114,7 +114,7 @@ test('Resolver never treats caller cancellation as a recoverable node error', as
   )
 })
 
-test('host apply injects only three tools and forwards exec.signal to HTTP', async () => {
+test('host apply registers the plugin tools, help, and assistant memory, and forwards exec.signal to HTTP', async () => {
   const home = mkdtempSync(join(tmpdir(), 'code-search-cancel-'))
   const previousHome = process.env.DSH_HOME
   process.env.DSH_HOME = home
@@ -123,10 +123,12 @@ test('host apply injects only three tools and forwards exec.signal to HTTP', asy
   const ctx = {
     logger: {info() {}, warn() {}, error() {}},
     tools: {register(definition) { tools.set(definition.name, definition); return () => tools.delete(definition.name) }},
+    webServer: {register() { return () => {}}},
+    effect(callback) { return callback() },
   }
   try {
     apply(ctx, {nodeUrl: url})
-    assert.deepEqual([...tools.keys()], ['code', 'code_server', 'code_alias'])
+    assert.deepEqual([...tools.keys()], ['code', 'code_server', 'code_alias', 'code_help', 'code_search_memory'])
     const controller = new AbortController()
     const pending = tools.get('code').execute({text: 'pay'}, {signal: controller.signal})
     controller.abort()

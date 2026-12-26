@@ -18,13 +18,18 @@ import { codeCallView, codeMeta, codeResultView } from './presentation.ts'
 import { effectWorksetDeclaration, type WorksetFieldLike } from 'dsh-plugin-kit/host'
 import { ProjectTree } from './workset-field.ts'
 import { registerToolBridge } from './tool-bridge.ts'
+import { installPluginChat } from './chat-kit/host/index.ts'
+import { CODE_HELP_DESCRIPTION, CODE_HELP_PARAMETERS, dispatchCodeHelp } from './help.ts'
 
 declare const __PLUGIN_VERSION__: string
 const PLUGIN_VERSION = typeof __PLUGIN_VERSION__ === 'string' && __PLUGIN_VERSION__ ? __PLUGIN_VERSION__ : 'dev'
 
 export const name = 'code-search'
 // `approval`：更换搜索节点等于决定「代码发往哪个服务器」，必须走宿主人工审批。
-export const inject = ['tools', 'approval']
+// `webServer`：插件内嵌聊天的会话与助手记忆路由直接挂到宿主 HTTP 服务。
+export const inject = ['tools', 'approval', 'webServer']
+/** 插件助手的工具白名单：仅代码检索插件自己的工具（含只读帮助工具）。 */
+export const CODE_SEARCH_AI_TOOL_NAMES = ['code', 'code_server', 'code_alias', 'code_help'] as const
 export const Config = z.object({nodeUrl: z.string().default(''), tlsVerify: z.boolean().default(false), asyncIndexing: z.boolean().default(true)})
 
 /** 节点地址来源：回答「现在连的是谁配的」，排查时比地址本身更有用。 */
@@ -401,7 +406,30 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
       }
     },
   }))
-  // 页面桥只挂 web 宿主；headless / CLI 没有 webServer 时保持三个工具的原状。
+  // 只读帮助工具：回答「插件是什么、怎么操作、遇到问题怎么排查」，不访问节点、不发请求。
+  // 内容与 docs/操作手册.md 同步维护；不做模型侧系统提示词注入，能力说明只由这里给出。
+  ctx.tools.register(defineTool({
+    name: 'code_help',
+    description: CODE_HELP_DESCRIPTION,
+    parameters: CODE_HELP_PARAMETERS,
+    timeoutMs: 10_000,
+    output: {schema: {type: 'string'}, render: (_a: unknown, v: string) => [{type: 'text', text: v}]},
+    isConcurrencySafe: () => true,
+    async execute(args: Record<string, unknown>) {
+      return JSON.stringify(dispatchCodeHelp(args ?? {}, [...CODE_SEARCH_AI_TOOL_NAMES, 'code_search_memory']))
+    },
+  }))
+  // 插件内嵌聊天框：公共装配层按插件标识与工具白名单自动注册 preset、会话路由和助手记忆。
+  installPluginChat(ctx, {
+    id: 'code-search',
+    title: '代码检索助手',
+    description: '查看代码搜索节点与仓库候选、确认分支、检索并打开源码，面向代码检索工作的助手。',
+    personaPrefix: '你是代码检索插件内置的代码检索助手。',
+    labels: { assistant: '代码检索助手', tool: '代码检索工具' },
+    allowedTools: CODE_SEARCH_AI_TOOL_NAMES,
+    memory: {},
+  })
+  // 页面桥依赖 connection / webServer 子服务；headless / CLI 无这些服务时不挂桥。
   const injectable = ctx as Context & {
     inject?(services: string[], callback: (ctx: Context) => void): void
   }
@@ -431,7 +459,10 @@ export function apply(ctx: Context, config: {nodeUrl?: string; tlsVerify?: boole
     label: '代码检索',
     category: '代码检索',
     order: 40,
-    tools: ['code'],
+    // 工具名是记录页与预设目录把调用归到「代码检索」的依据：四个插件工具都要登记，
+    // 缺一个就会被自动发现按命名空间拆成另一组。助手记忆工具 code_search_memory 由
+    // 公共装配层注册，不属于插件工具面，不列入。
+    tools: [...CODE_SEARCH_AI_TOOL_NAMES],
     fields,
   }, 'code-search: workset entry')
 }

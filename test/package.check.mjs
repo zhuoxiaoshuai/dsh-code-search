@@ -74,6 +74,7 @@ test('npm package is closed, source-mapped, loadable, and ships one client page'
       'docs/adr/0007-open-continuation.md',
       'docs/development.md',
       'docs/perf-baseline.md',
+      'docs/操作手册.md',
       'lib/client.js',
       'lib/client.js.map',
       'lib/index.js',
@@ -118,6 +119,8 @@ test('npm package is closed, source-mapped, loadable, and ships one client page'
       '@deepseek-ai/dsh-client-ui-session',
       '@deepseek-ai/dsh-client-ui-conversation',
       '@deepseek-ai/dsh-client-ui-sidebar-right',
+      '@deepseek-ai/dsh-client-ui-chat',
+      '@deepseek-ai/dsh-api-session-controller',
     ])
     assert.equal('browser' in manifest, false)
     assert.deepEqual(Object.keys(manifest.exports), ['.', './client', './locale/*.json'])
@@ -155,26 +158,44 @@ test('npm package is closed, source-mapped, loadable, and ships one client page'
     assert.match(client, /window\.__ModuleLoader__\.load/)
     assert.match(client, /sourceMappingURL=client\.js\.map/)
     assert.match(client, /\/plugins\/code-search\/tool/)
-    assert.match(client, /registerSidebarPage/)
+    assert.match(client, /sidebar\.right\.pane\.tab/)
+    assert.match(client, /code-search\.chat\.conversation/)
+    assert.doesNotMatch(client, /registerSidebarPage/)
     assert.doesNotMatch(client, /require\("react-dom"\)/)
     const clientMap = JSON.parse(readFileSync(join(packageRoot, 'lib/client.js.map'), 'utf8'))
     assert.equal(clientMap.version, 3)
     assert.ok(clientMap.sources.some(source => source.endsWith('src/client/index.tsx')))
     assert.ok(clientMap.sourcesContent?.some(source => source.includes('请求值') || source.includes('最近一次调用')))
-    // 页面只放右侧栏页签：关掉 kit 默认注册到 conversation.input.left 的入口按钮。
-    const clientEntry = clientMap.sourcesContent?.find(source => source.includes('registerSidebarPage('))
-    assert.ok(clientEntry?.includes('entry: false'), 'client entry must disable the conversation input button')
+    // 页面只放右侧栏页签：不注册 conversation.input.left 入口按钮；助手会话通过子槽声明接入。
+    const clientEntry = clientMap.sourcesContent?.[clientMap.sources.findIndex(source => source.endsWith('src/client/index.tsx'))]
+    assert.ok(clientEntry?.includes('sidebar.right.pane.tab'), 'client entry must register the right sidebar tab directly')
+    assert.ok(clientEntry?.includes('code-search.chat.conversation'), 'client entry must declare the assistant child slot')
+    assert.doesNotMatch(clientEntry ?? '', /conversation\.input\.left/, 'client entry must not add a conversation input button')
 
     symlinkSync(join(root, 'node_modules'), join(packageRoot, 'node_modules'), 'junction')
     const plugin = await import(pathToFileURL(join(packageRoot, 'lib/index.js')).href)
-    assert.equal(plugin.inject.length, 2)
-    assert.deepEqual(plugin.inject, ['tools', 'approval'])
+    assert.equal(plugin.inject.length, 3)
+    assert.deepEqual(plugin.inject, ['tools', 'approval', 'webServer'])
     const tools = new Map()
     plugin.apply({
       logger: {info() {}, warn() {}, error() {}},
       tools: {register(definition) { tools.set(definition.name, definition) }},
+      webServer: {register() { return () => {} }},
+      effect(fn) { return fn() },
     }, {nodeUrl: 'http://node.example'})
-    assert.deepEqual([...tools.keys()], ['code', 'code_server', 'code_alias'])
+    assert.deepEqual([...tools.keys()], ['code', 'code_server', 'code_alias', 'code_help', 'code_search_memory'])
+    assert.deepEqual([...plugin.CODE_SEARCH_AI_TOOL_NAMES], ['code', 'code_server', 'code_alias', 'code_help'])
+    assert.deepEqual([...tools.keys()].filter(name => name !== 'code_search_memory'), [...plugin.CODE_SEARCH_AI_TOOL_NAMES])
+    // 帮助工具只读、并发安全：无参数回能力概览与完整工具目录，query 能查到续读等操作主题。
+    const help = JSON.parse(await tools.get('code_help').execute({}))
+    assert.equal(help.ok, true)
+    assert.equal(help.topic, 'capabilities')
+    assert.deepEqual(help.tools.map(tool => tool.name), ['code', 'code_server', 'code_alias', 'code_help', 'code_search_memory'])
+    assert.ok(help.topics.some(topic => topic.id === 'troubleshooting'))
+    assert.equal(tools.get('code_help').isConcurrencySafe({}), true)
+    const helpQuery = JSON.parse(await tools.get('code_help').execute({ query: '续读' }))
+    assert.equal(helpQuery.matched, true)
+    assert.ok(helpQuery.matches.some(topic => topic.topic === 'open'))
     const status = JSON.parse(await tools.get('code_server').execute({}))
     assert.equal(status.nodeUrl, 'http://node.example')
     // 换节点必须人工批准：没有审批方时失败关闭，地址保持原值。
