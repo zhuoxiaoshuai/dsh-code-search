@@ -1,6 +1,6 @@
 # 开发与发布
 
-面向维护者。使用者请看 [README](../README.md)；改代码前先读 [AGENTS.md](../AGENTS.md)。
+面向维护者。使用者请看 [操作手册](操作手册.md) 与 [README](../README.md)；改代码前先读 [AGENTS.md](../AGENTS.md)。
 
 本仓库是这个插件唯一的维护源。代码检索服务（Zoekt 节点）在仓库之外，插件本身只是宿主
 工具的注册层，外加一个原生侧栏页；不含服务端，也不含自建的 HTTP 客户端层。
@@ -14,6 +14,7 @@
 | `perf/guard.mjs` | 性能守卫，`npm run perf:guard` |
 | `scripts/` | 构建、Node 目标推导、打包产物清理 |
 | `docs/adr/` | 架构决策记录（0001–0007） |
+| `docs/操作手册.md` | 面向客户的操作手册，与 `src/help.ts` 的 `code_help` 主题同步维护 |
 | `docs/perf-baseline.md` | 性能基线与实测记录 |
 | `cordis.patch.yml` | 宿主插件清单，随包发布 |
 
@@ -21,7 +22,7 @@
 
 | 文件 | 职责 |
 |---|---|
-| `index.ts` | 装配：注册三个工具、注入审批、挂 catalog 缓存、接执行预算与工作集声明 |
+| `index.ts` | 装配：注册四个工具（含 `code_help`）、接入内嵌助手与助手记忆、注入审批、挂 catalog 缓存、接执行预算与工作集声明 |
 | `core.ts` | HTTP 传输、超时常量与 TLS 模式；只抛不报 |
 | `budget.ts` | 一次 `code` 调用的共享预算（`AsyncLocalStorage`） |
 | `catalog.ts` / `catalog-cache.ts` / `protocol.ts` | 节点读取、短缓存、`/repos` 与 `/branches` 解析 |
@@ -30,6 +31,9 @@
 | `server-api.ts` / `cards.ts` / `args.ts` / `phrases.ts` | 兼容门面、卡片构造、参数分页、回包文案 |
 | `code-tool.ts` / `search-flow.ts` / `open-flow.ts` | 工具入口、检索链路、打开链路（含续读窗口引用） |
 | `query-hint.ts` | 零命中时的查询式改写建议（纯函数，条数上限在 `limits.ts`） |
+| `help.ts` | `code_help` 的 13 个帮助主题、工具目录、关键词检索与回执构造（纯函数、无 IO，与 `docs/操作手册.md` 同步） |
+| `src/chat-kit/` | 插件内嵌助手公共装配：preset、会话路由、助手记忆与聊天 UI（与其它插件共用同一份实现） |
+| `src/client/code-search-chat.tsx` | 代码检索助手的业务文案、推荐问题与工具白名单展示 |
 | `diagnostics.ts` / `error-payload.ts` / `status.ts` | 失败分类、对外回包投影、状态词单一来源 |
 | `limits.ts` / `ttl-map.ts` | 所有 TTL、容量、字符预算与四个 store 的共用实现 |
 | `alias.ts` / `branch-name.ts` | 别名表、分支名归一 |
@@ -49,10 +53,10 @@ npm run verify
 `verify` 依次执行五步，任何一步失败都算不通过：
 
 1. `tsc --noEmit` 类型检查
-2. 全量测试（当前 254 个）
+2. 全量测试（当前 264 个）
 3. `scripts/build.mjs` + `scripts/build-client.mjs` 生成 `lib/index.js` 与 `lib/client.js`
 4. `perf/guard.mjs`：5 次取中位数，预算为基线 3 倍；覆盖仓库排序、分支排序、冷启动、热查询
-5. `test/package.check.mjs`：tarball 只含 `lib/index.js(.map)`、`lib/client.js(.map)`、`cordis.patch.yml`、`package.json`、`README.md`、`AGENTS.md`、`LICENSE`、`NOTICE` 与 `docs/`；host bundle 里不得出现 client/connection 痕迹，README 的相对链接必须能在包内解析
+5. `test/package.check.mjs`：tarball 只含 `lib/index.js(.map)`、`lib/client.js(.map)`、`cordis.patch.yml`、`package.json`、`README.md`、`AGENTS.md`、`LICENSE`、`NOTICE` 与 `docs/`（含 `docs/操作手册.md`）；host bundle 里不得出现 client/connection 痕迹，README 的相对链接必须能在包内解析
 
 单跑某一项用 `npm run typecheck`、`npm test`、`npm run build`、`npm run perf:guard`、`npm run pack:check`。
 
@@ -98,8 +102,8 @@ DSH_SDK_NODE_MODULES=<装着 @deepseek-ai/dsh-tools 的目录> npm run smoke:hos
 `scripts/sdk-smoke.mjs` 会用宿主的 `dsh-tools` 打一次 bundling，起一个本地 HTTP 节点，
 把「定位 → 检索 → 续页 → 按 ref 打开 → 批量打开 → 读/改/清节点」整条链路跑一遍（含
 `/open` 的窗口回显、`code_server` 的 stats 不落内容，以及改地址的两条来源：页面桥不带
-agent 必须 `confirmed:true`、模型调用带 agent 必须过审批）。2026-12-15 在 0.9.3 上的记录
-（桌面版 0.3.0-rc.1 内置 `dsh-tools@0.3.0-rc.1`、`cordis@4.2.0`、`schemastery@3.20.0`）：
+agent 必须 `confirmed:true`、模型调用带 agent 必须过审批）。这是 2026-12-15 在 0.9.3 上的历史记录；
+当前装配另注册 `code_help`（只读帮助）与自动记忆工具 `code_search_memory`。记录：
 
 ```text
 inject            ["tools","approval"]

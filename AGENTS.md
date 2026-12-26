@@ -1,7 +1,8 @@
 # AGENTS.md — dsh-code-search 开发约定
 
-本插件（dsh-code-search，当前 0.9.32）是 **host + client 的 DSH 插件**：宿主注册三个工具
-（`code` / `code_server` / `code_alias`），客户端提供 DSH 侧栏「代码检索」页。页面所有业务动作都通过
+本插件（dsh-code-search，当前 0.9.43）是 **host + client 的 DSH 插件**：宿主注册四个工具
+（`code` / `code_server` / `code_alias` / `code_help`），内嵌助手通过公共装配层自动注册
+`code_search_memory`；客户端提供 DSH 侧栏「代码检索」页与内嵌的「代码检索助手」聊天面板。页面业务动作通过
 `POST /plugins/code-search/tool` 调用已注册工具，不另建业务 API、不打包 React。
 目标基线：**dsh >= 0.2.2-rc.2 < 0.3.0 || >= 0.3.0-0 < 0.4.0，node >= 22.23.2**（`engines.node` / `engines.dsh` 是唯一来源，
 两段式区间是为了让标准 semver 也收下 `0.3.0-rc.x`；devDependencies 跟着宿主走：桌面版 0.3.0-rc.1 内置 `dsh-tools@0.3.0-rc.1` + `cordis@4.2.0`）。
@@ -17,6 +18,8 @@
 - `code_server` 每次调用都会真的向节点发一次 `POST /repos {keyword: "dsh-code-search"}`（5 秒上限），回包用 `reachable` + `probe.{path,ms,repos}` 给结论；只回显配置会把「配了个死地址」显示成成功，这一点不许退回。校验失败给 `status` / `why` / `next` / `requestId`，并计入 `stats`；未配置地址时不发请求，直接说没配。写入地址后同样对新地址做这次校验，`saved: true` 只代表写盘成功。
 - `code_server` 按参数判定并发安全：不传 `nodeUrl` / `reset` 时只读（只发那一次 `/repos`），可与其它调用并行；改地址或清除必须满足其中一条：模型调用（`execution.agent` 存在）过 `ctx.approval` 且只认 `allowed-once`；页面桥调用（没有 agent，宿主审批在回合外会直接抛，`serviceAsk` 也判 `APPROVAL_UNAVAILABLE`）必须带 `confirmed: true`，并留一条 `node-changed-in-page` WARN。两条都不满足就失败关闭（回 `denied`，地址不变），**不得回 UNKNOWN**。
 - `code_alias` 是本地配置写，默认不并发安全。
+- `code_help` 是只读帮助工具：不访问节点、不发请求、不写状态，`isConcurrencySafe: () => true`；回执形状固定（`ok` / `category` / `code`），未知参数与非字符串参数回 `INVALID_ARGUMENTS`，未知 topic 回 `UNKNOWN_TOPIC` + 主题 id 列表，不静默降级成能力概览。帮助内容与 `docs/操作手册.md` 同步维护（`test/help.test.mjs` 守着每个主题标题），不要把能力清单写进系统提示词。
+- 助手工具白名单 `CODE_SEARCH_AI_TOOL_NAMES` = `code` / `code_server` / `code_alias` / `code_help`（加自动注册的 `code_search_memory`）；`code_help` 只进助手白名单，不进页面工具桥。
 - `presentCall` / `presentResult` 必须是纯函数且不抛异常：宿主会在流式阶段和会话回放时反复调用。卡片标题只读 `status.ts` 的标签表，不要在 presentation 里另建一张。
 - 客户端页面只有一个通用入口：`POST /plugins/code-search/tool`，body `{name,args}`，只允许 `code` / `code_server` / `code_alias`。页面不得为仓库、分支、检索、打开另建 `/api/*`；请求参数和工具返回值必须原样可见，不能把前端自造字段当成回包。
 
@@ -74,7 +77,8 @@
 
 ## 8. 验证与发版
 
-- `npm run verify`：`tsc --noEmit` → 全量测试 → esbuild 构建（host + client） → 性能守卫（`perf/guard.mjs`，5 次中位数、阈值 ×3） → 打包检查（tarball 含 `lib/index.js`、`lib/index.js.map`、`lib/client.js`、`lib/client.js.map`、`cordis.patch.yml`、`package.json`、`README.md`；host bundle 里不得出现 client/connection 痕迹，client bundle 只通过 `window.__ModuleLoader__` 注册且不打包 React）。
+- `npm run verify`：`tsc --noEmit` → 全量测试 → esbuild 构建（host + client） → 性能守卫（`perf/guard.mjs`，5 次中位数、阈值 ×3） → 打包检查（tarball 含 `lib/index.js`、`lib/index.js.map`、`lib/client.js`、`lib/client.js.map`、`cordis.patch.yml`、`package.json`、`README.md`、`docs/操作手册.md`；host bundle 里不得出现 client/connection 痕迹，client bundle 只通过 `window.__ModuleLoader__` 注册且不打包 React）。
+- 新增或调整用户可见功能 / 界面文案时，`src/help.ts` 的帮助主题与 `docs/操作手册.md` 同步更新（步骤写界面确切文案，不靠颜色或位置），并跑 `test/help.test.mjs`。
 - 新增行为必须有测试；改状态词、改窗口默认值、改 TTL 都要同步改断言，不要只改实现。预算相关的改动至少跑 `test/budget.test.mjs` 与 `test/contracts.test.mjs`；分支直达规则改动跑 `test/resolver.test.mjs` 的三条边界用例。
 - `npm run pack:prune` 只报告历史 tgz，`--apply` 才删除；不要手工 `rm` 打包产物。
 - 发版：改 `version` → 写 `CHANGELOG.md` → `npm run verify` → `npm pack`。版本号与 CHANGELOG 必须对应同一次改动。
@@ -92,6 +96,7 @@
 - `resolve.ts` 也是门面：模糊排序在 `rank.ts`，待确认候选存储在 `resolution-store.ts`；`rank.ts` 不得反向 import 状态机。
 - 阶段之间只允许 `repo-stage → branch-stage` 单向依赖；两个阶段都通过 `Stages`（`stage.ts`）拿 catalog、resolutions、tickets，禁止跨文件读对方私有状态。
 - 执行预算只在 `budget.ts`：`ExecutionBudget`、`withBudget`、`budgetedTimeout`。节点请求的调用点不要自己算剩余时间；新增会被 await 的节点路径必须走 `index.ts` 装配过的 `callNode`，否则会绕过预算。
+- 帮助内容只在 `help.ts`（`CODE_HELP_TOPICS` / `dispatchCodeHelp` / `buildCodeHelpReceipt`）：纯函数、无 IO；`index.ts` 只负责注册 `code_help` 并传入当前工具目录。不要在页面或其它模块再写第二份能力说明。
 
 ## 10. 明确不做（评审批次已确认）
 
@@ -102,8 +107,9 @@
 
 ## 11. 客户端页面（0.8.0）
 
-- 页面入口 `src/client/index.tsx` 只做 `registerSidebarPage`；具体界面在 `CodeSearchPage.tsx`，状态归并、调用日志、请求作用域分放在 `state/` 与 `components/`。不要把页面逻辑塞回 host 入口。`registerSidebarPage` 必须带 `entry: false`：只在右侧栏挂页签，不在聊天输入框下方再注册入口按钮（宿主 kit 默认会往 `conversation.input.left` 塞一个同名按钮）。
-- `src/tool-bridge.ts` 是唯一桥：直接 `ctx.webServer.register`（不要回退到 kit 的 `registerJsonRoute`，桌面 `dsh-app://` 请求会 500）、`auth: 'required'`、64KB 请求体、2MB 响应体、30 秒读体超时；只允许三个工具名。
+- 页面入口 `src/client/index.tsx` 直接注册右侧栏页签 `sidebar.right.pane.tab`（`sidebarRightTabs.register`，不注册 `conversation.input.left` 入口按钮）并通过 `code-search.chat.conversation` 子槽挂载助手；具体界面在 `CodeSearchPage.tsx`，状态归并、调用日志、请求作用域分放在 `state/` 与 `components/`。不要把页面逻辑塞回 host 入口。
+- 助手面板与文案在 `src/client/code-search-chat.tsx`（基于 `src/chat-kit/` 公共装配）：首页推荐问题要包含插件用法/帮助入口，业务问题只写代码检索相关文案；公共装配细节改 `src/chat-kit/`，不要复制一份到页面里。
+- `src/tool-bridge.ts` 是唯一业务桥：直接 `ctx.webServer.register`（不要回退到 kit 的 `registerJsonRoute`，桌面 `dsh-app://` 请求会 500）、`auth: 'required'`、64KB 请求体、2MB 响应体、30 秒读体超时；只允许 `code` / `code_server` / `code_alias` 三个工具名（不含 `code_help` 与记忆工具）。
 - 页面必须让用户看到每次调用的「请求值」和「返回值」；验收页按顺序执行真实工具并保留每步 request/response。页面通过不代表插件通过，仍以 `npm test`、`npm run pack:check` 和真实 DSH 会话为准。
 - 节点地址可读可改：读 `code_server {}` 不需要审批，但会真的发一次 `/repos` 校验连通性（页面据此显示「可达 / 不可达 + 原因 + 往返耗时」）；保存/清除分别传 `nodeUrl` / `reset:true`。页面桥的调用没有对话回合，宿主审批无处路由，所以页面自己二次确认：必须带 `confirmed: true` 才落盘，拒绝或缺确认时保持原值。页面不得静默写入、不得在读页面时顺带写 `node.json`。
 - 页面不默认写别名、不静默切节点、不 mock 数据；前端异常只说明页面错误，不能代替工具链验收。

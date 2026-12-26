@@ -2,6 +2,27 @@
 
 本文件从 0.5.68 起记录；0.5.0–0.5.31 没有可追溯的代码历史，对应构建产物已在 0.7.1 清理。
 
+## 0.9.43 — 2026-12-24
+
+内嵌代码检索助手 + 插件帮助工具与操作手册；节点契约、`code` 参数封闭集（14 个）与 13 个状态词均未改。
+
+### 新增
+- **只读帮助工具 `code_help`**：新增 `src/help.ts`（纯函数、无 IO），提供 13 个帮助主题（插件是什么、快速上手、节点、仓库与分支确认、检索翻页、打开续读、别名、侧栏页面、助手答疑、状态词、上限与有效期、AI 工具参数速查、常见问题排查）、按当前注册工具面生成的能力概览与工具目录，以及 `query` 关键词匹配（全词命中、相关度排序、最多返回 5 个主题正文并报告省略数）。未知参数 / 非字符串参数回 `INVALID_ARGUMENTS`，未知 `topic` 回 `UNKNOWN_TOPIC` 与主题列表，不静默降级。不访问节点、不发请求，`isConcurrencySafe: () => true`。
+- **内嵌「代码检索助手」**：右侧栏页面右上角「助手」进入基于 `src/chat-kit/` 公共装配的聊天面板，只允许调用本插件工具；自动注册助手记忆工具 `code_search_memory`（保存在 `<DSH_HOME>/code-search/assistant-memory.json`，按插件隔离，≤30 条、每轮注入 ≤1500 字符）。宿主 `inject` 增加 `webServer`，客户端依赖增加 `dsh-client-ui-chat` 与 `dsh-api-session-controller`。
+- **操作手册 `docs/操作手册.md`**：面向客户的任务型手册（是什么、六步上手、逐页签操作、助手答疑、状态词与上限表、按现象排查），步骤使用确切界面文案；随包发布，并与 `code_help` 主题同步维护。
+
+### 调整
+- `CODE_SEARCH_AI_TOOL_NAMES` 增加 `code_help`（`code` / `code_server` / `code_alias` / `code_help`，加自动注册的 `code_search_memory`）；页面工具桥仍只允许 `code` / `code_server` / `code_alias`。
+- 助手首页推荐问题增加「这个插件是什么？怎么操作？」入口；空态说明与输入框占位覆盖插件用法与报错排查。回答能力 / 操作 / 排障问题由助手调用 `code_help` 查帮助，不把能力清单写进系统提示词。
+- 工作集声明的 `tools` 补齐为插件全部四个工具（`code` / `code_server` / `code_alias` / `code_help`）：此前只声明 `code`，记录页与预设目录会把其余三个工具归到自动发现的 `code` 分组；字段级 `tools` 仍只作用于 `code`。
+- 文档同步：README 增加助手与帮助行、操作手册链接；AGENTS / docs/development 更新模块职责、助手与帮助约定。
+
+### 测试
+- 新增 `test/help.test.mjs`（9 条）：主题集合与字段完整性、每个主题标题在 `docs/操作手册.md` 中有一节、手册覆盖全部工具名与状态词、topic/title 查找、query 全词匹配与排序、回执（概览 / 单主题 / 命中 / 空命中 / 未知 topic）、宽泛查询截断、工具目录、参数校验（拒绝未知与非字符串参数）、白名单与描述预算。
+- 新增 `test/workset-declaration.test.mjs`（1 条）：工作集声明登记全部四个插件工具且不含 `code_search_memory`，字段级 `tools` 仍只有 `code`。
+- 更新 `test/package.check.mjs` 与 `test/cancellation.test.mjs`：工具清单含 `code_help` 与 `code_search_memory`，打包清单含 `docs/操作手册.md`，并实际执行 `code_help` 验证概览与查询回包。
+- 全量 264 项测试通过。
+
 ## 0.9.32 — 2026-12-21
 
 版本收口与工程门禁补齐；相对 0.9.26 无功能改动，节点契约、`code` 参数封闭集与 13 个状态词均未改。

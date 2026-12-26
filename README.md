@@ -1,16 +1,17 @@
 # dsh-code-search — Zoekt-backed code search plugin for DSH
 
-Code search tools for DSH: three host tools plus a native sidebar page. It resolves a repository and branch,
+Code search tools for DSH: four host tools (`code`, `code_server`, `code_alias`, `code_help`), an embedded in-sidebar
+assistant with its own isolated memory, and a native sidebar page. It resolves a repository and branch,
 confirms the target with the user, then searches code through a Zoekt node and opens
 files at pinned commits. Built for agents that must not guess a repo, a branch, a path
 or a commit hash.
 
-![version](https://img.shields.io/badge/version-0.9.32-blue)
+![version](https://img.shields.io/badge/version-0.9.43-blue)
 ![node](https://img.shields.io/badge/node-%3E%3D22.23.2-339933)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6)
 ![build](https://img.shields.io/badge/bundle-esbuild-FFCF00)
 ![search](https://img.shields.io/badge/index-Zoekt-00ADD8)
-![tests](https://img.shields.io/badge/tests-254%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-264%20passing-brightgreen)
 ![DSH](https://img.shields.io/badge/DSH-0.3.x%20host%2Bclient-5B5BD6)
 
 ## Feature highlights
@@ -29,6 +30,8 @@ or a commit hash.
 | Async indexing with failure memory | `INDEX_PENDING` returns `indexing` + `syncStarted` immediately; `/sync` runs in the background (180 s cap, one job per branch). A failed job is remembered for 60 s so the next search reports `error` instead of silently retrying. | `search-flow.ts` |
 | Safe node handling | Address changes need approval — host approval for model calls, an in-page confirmation for the sidebar page; self-signed TLS is accepted by default with one startup warning; local JSON is written atomically. | `index.ts`, `core.ts`, `atomic-file.ts` |
 | In-DSH console | A native sidebar page shows repository candidates, branch confirmation, search hits, commit-pinned file views, tool readouts and per-step request/response. All business calls use the registered tools through one generic bridge. | `src/client/`, `tool-bridge.ts` |
+| Embedded assistant | The page's 「助手」 button opens 「代码检索助手」: a host-side chat session whose tool whitelist is only this plugin's five tools (`code`, `code_server`, `code_alias`, `code_help`, `code_search_memory`). It has its own long-term memory (`<DSH_HOME>/code-search/assistant-memory.json`), isolated from other plugins and normal sessions. | `src/chat-kit/`, `src/client/code-search-chat.tsx` |
+| In-plugin help | `code_help` is a read-only tool (no node call, no network) that answers "what is this plugin / how do I do X / why did Y fail" with 13 help topics, a tool catalog and keyword search. Content is kept in sync with the Chinese user manual `docs/操作手册.md`. | `src/help.ts`, `docs/操作手册.md` |
 
 ## Tech stack
 
@@ -43,7 +46,7 @@ or a commit hash.
 - **Runtime deps:** only `@deepseek-ai/schemastery`; `@deepseek-ai/cordis`,
   `@deepseek-ai/dsh-tools`, `react` and `react-dom` are peer dependencies. React is
   provided by DSH's module table and is not bundled into the plugin.
-- **Tests:** Node's built-in test runner, 254 tests, plus a host+client tarball check
+- **Tests:** Node's built-in test runner, 264 tests, plus a host+client tarball check
   and a perf guard (median of five runs, budget = 3× baseline).
 - **Node contract:** `POST /repos`, `POST /branches`, `POST /search`, `POST /open`
   (≤300 lines), `POST /sync` — the plugin never extends it, and older nodes without
@@ -60,8 +63,8 @@ Module map, release flow and the Node baseline live in
 1. Clone the repository and run `npm install`. The vendored plugin kit
    (`vendor/dsh-plugin-kit-0.4.0.tgz`) is tracked in git, so a clean checkout installs
    without extra steps.
-2. `npm run verify` — typecheck, 254 tests, bundle, perf guard, tarball check.
-3. `npm run pack:tgz` produces `dsh-code-search-0.9.32.tgz` in the repository root.
+2. `npm run verify` — typecheck, 264 tests, bundle, perf guard, tarball check.
+3. `npm run pack:tgz` produces `dsh-code-search-0.9.43.tgz` in the repository root.
 4. Install that tarball into your DSH profile with the profile's plugin install flow.
    Do not edit `lib/` inside the installed copy. The profile must resolve React 19 from
    the DSH host; the plugin does not ship it.
@@ -98,6 +101,10 @@ investigation separate from another.
 | `code` | Locate, search, page, open | `text`, `repo`, `branch`, `query`, `resolutionId`, `optionValue`, `page`, `pageSize`, `taskId`, `ref`, `refs`, `cursor`, `before`, `after` | Card (`need_repo` / `need_branch`), hits with `ref` + `commit`, or file content plus `more.next` / `more.prev` continuation refs |
 | `code_alias` | Remember spoken names | `name`, `repoId`, `gitUrl`, `branch`, `replace`, `remove` | Stored alias, `conflict`, `found: false`, or `skipped` rows |
 | `code_server` | Inspect or change the node | `nodeUrl`, `reset`, `stats`, `confirmed` | Address with `source` and TLS mode, plus `reachable` / `probe` from a real `POST /repos` (latency, repo count, or the failure reason) |
+| `code_help` | Ask what the plugin is, how to operate it, or how to troubleshoot | `topic`, `query` | Help topic body, capability overview with the live tool catalog, or keyword matches; read-only, never touches the node |
+
+`code_search_memory` is registered automatically by the chat wiring for the embedded assistant and is
+part of its whitelist only; the page bridge still allows only `code` / `code_server` / `code_alias`.
 
 ## Status words
 
@@ -125,8 +132,10 @@ investigation separate from another.
 | `tlsVerify` | `false` | `false` accepts self-signed nodes and logs one `insecure-transport` warning; `true` verifies certificates. |
 | `asyncIndexing` | `true` | `true` returns `indexing` immediately; `false` waits through sync-then-retry, bounded to 40 / 50 / 25 seconds. |
 
-Local state: `code-search/node.json` and `code-search/aliases.json` under the DSH home,
-written atomically. Rows the plugin cannot read are skipped and counted.
+Local state: `code-search/node.json`, `code-search/aliases.json` and
+`code-search/assistant-memory.json` under the DSH home, all written atomically. Alias
+rows the plugin cannot read are skipped and counted; the memory file is isolated per
+plugin assistant and only injected into the embedded assistant's sessions.
 
 Session state — `taskId` buckets, confirmed-target tickets, `f_` refs, `q_` cursors and
 pending cards — lives in process memory only. Restarting DSH or reloading the plugin
@@ -175,6 +184,7 @@ rules: [AGENTS.md](AGENTS.md).
 
 ## Docs
 
+- [用户操作手册（中文，含操作步骤与故障排查）](docs/操作手册.md) — the same content the assistant's `code_help` tool serves
 - [Development and release](docs/development.md)
 - [Performance baseline](docs/perf-baseline.md)
 - ADRs: [TLS defaults](docs/adr/0001-default-insecure-tls.md),
