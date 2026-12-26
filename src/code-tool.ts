@@ -25,7 +25,7 @@ type TaskSource = 'explicit' | 'ref' | 'pending' | 'named' | 'active' | 'generat
 type TaskRef = {taskId: string; source: TaskSource}
 type CodeOptions = {sessionKey?: string; taskId?: string; signal?: AbortSignal}
 
-export const CODE_DESCRIPTION = '定位仓库/分支。不知道仓库：有 dsh_hub_project_get_context 先查，否则 repo/branch 直填，其余由插件完成，不要猜。同一任务带 taskId；按 status/next。'
+export const CODE_DESCRIPTION = '代码检索/打开源码，本地仅定位仓库/分支。找仓库：有 dsh_hub_project_get_context 先查，否则 repo/branch 直填，其余由插件完成。同任务带 taskId；按 status/next。'
 
 export const CODE_PARAMETERS = {
   text: {type: 'string', description: '提炼后的仓库和分支词，如 online sit；不要整句或类名。'},
